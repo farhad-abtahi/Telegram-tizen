@@ -1,6 +1,6 @@
 import { FocusContext, useFocusable } from '@noriginmedia/norigin-spatial-navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from '../components/Button'
 import { Screen } from '../components/Screen'
 import { Sheet } from '../components/Sheet'
@@ -51,7 +51,6 @@ export function Settings({ active }: { active: boolean }) {
   useEffect(() => {
     void freeBytes().then(setFree)
   }, [])
-  const { ref, focusKey } = useFocusable({ focusKey: 'settings-list', saveLastFocusedChild: true })
   const codecs = CODECS.map(([n, t]) => {
     let ok = false
     try {
@@ -64,8 +63,7 @@ export function Settings({ active }: { active: boolean }) {
   return (
     <Screen id="settings" active={active} initialFocus="set-audioLang">
       <SideMenu owner="settings" current="settings" content="set-audioLang" />
-      <FocusContext.Provider value={focusKey}>
-        <div ref={ref} className="content scroll-page settings">
+      <SettingsList>
           <header className="page-head">
             <h1>Settings</h1>
           </header>
@@ -94,8 +92,7 @@ export function Settings({ active }: { active: boolean }) {
             <Button onPress={() => setConfirmCont(true)}>Clear Continue watching</Button>
             <Button onPress={() => setConfirm(true)}>Log out</Button>
           </div>
-          <h2 className="section">Diagnostics</h2>
-          <pre className="diag">
+          <Diagnostics>
             {[
               `Telegram: ${tg.kind === 'mock' ? 'TEST (fake Telegram)' : tg.state()}   socket ${socketStats.lastUrl || '-'} (opened ${socketStats.opened}, failed ${socketStats.failed}${socketStats.lastError ? ', ' + socketStats.lastError : ''})`,
               `Stream player (MSE): ${mseSupported() ? 'yes' : 'NO'}   TV player (AVPlay): ${avplayApi() ? 'yes' : 'no'}   TV storage: ${fsAvailable() ? (free === null ? '…' : free === Infinity ? 'yes' : size(free) + ' free') : 'no'}`,
@@ -103,9 +100,8 @@ export function Settings({ active }: { active: boolean }) {
               `Screen ${window.innerWidth}x${window.innerHeight}  ·  ${navigator.userAgent.slice(0, 110)}`,
               'Red key = log',
             ].join('\n')}
-          </pre>
-        </div>
-      </FocusContext.Provider>
+          </Diagnostics>
+      </SettingsList>
       {confirmCont && (
         <Sheet
           id="clear-cont"
@@ -150,5 +146,29 @@ function OptionRow({ opt, value }: { opt: Opt<keyof S>; value: S[keyof S] }) {
       </div>
       <div className="opt-value">‹ {opt.values[i].label} ›</div>
     </div>
+  )
+}
+
+// Not an action, but focusable: the remote can only scroll a page by moving focus, and this block is below the buttons.
+function Diagnostics({ children }: { children: string }) {
+  const { ref, focused } = useFocusable({ focusKey: 'set-diag', onFocus: () => reveal(ref.current as HTMLElement, { block: 'nearest' }) })
+  return (
+    <div ref={ref} className={`diag-block ${focused ? 'focused' : ''}`}>
+      <h2 className="section">Diagnostics</h2>
+      <pre className="diag">{children}</pre>
+    </div>
+  )
+}
+
+// Its own component so the group registers INSIDE the screen's focus boundary (a useFocusable in Settings itself would sit
+// beside the screens, and ▲ on the first row escaped to the hidden Home screen below).
+function SettingsList({ children }: { children: ReactNode }) {
+  const { ref, focusKey } = useFocusable({ focusKey: 'settings-list', saveLastFocusedChild: true })
+  return (
+    <FocusContext.Provider value={focusKey}>
+      <div ref={ref} className="content scroll-page settings">
+        {children}
+      </div>
+    </FocusContext.Provider>
   )
 }

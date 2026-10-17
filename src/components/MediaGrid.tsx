@@ -12,7 +12,7 @@ export const CELL_H = 372
 
 // A paged grid of media tiles, windowed by rows (fixed-height rows keep the spacers exact). The next page loads when
 // focus nears the last row.
-export function MediaGrid({ queryKey, fetchPage, onOpen, columns = 4, focusKey, empty, enabled = true, autoFocus = false }: {
+export function MediaGrid({ queryKey, fetchPage, onOpen, columns = 4, focusKey, empty, enabled = true, autoFocus = false, onEmpty }: {
   queryKey: QueryKey
   fetchPage: (cursor?: string) => Promise<Page<MediaItem>>
   onOpen: (item: MediaItem, index: number, all: MediaItem[]) => void
@@ -21,6 +21,8 @@ export function MediaGrid({ queryKey, fetchPage, onOpen, columns = 4, focusKey, 
   empty?: string
   enabled?: boolean
   autoFocus?: boolean
+  // Called once the grid knows it has nothing to show (lets the screen put focus elsewhere at once).
+  onEmpty?: () => void
 }) {
   const query = useInfiniteQuery({
     queryKey,
@@ -34,12 +36,17 @@ export function MediaGrid({ queryKey, fetchPage, onOpen, columns = 4, focusKey, 
   const items = (query.data?.pages ?? []).reduce<MediaItem[]>((acc, p) => acc.concat(p.items), [])
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query
   const loaded = items.length > 0
+  const isEmpty = query.isSuccess && !hasNextPage && items.length === 0
   const [at, setAt] = useState(0)
 
   // A filter can drop a whole page (e.g. no videos in 40 documents): keep loading until something shows.
   useEffect(() => {
     if (query.isSuccess && items.length < columns * 2 && hasNextPage && !isFetchingNextPage) void fetchNextPage()
   }, [query.isSuccess, items.length, columns, hasNextPage, isFetchingNextPage, fetchNextPage])
+
+  useEffect(() => {
+    if (isEmpty && onEmpty) onEmpty()
+  }, [isEmpty, onEmpty])
 
   useEffect(() => {
     if (!autoFocus || !loaded) return
@@ -88,7 +95,7 @@ export function MediaGrid({ queryKey, fetchPage, onOpen, columns = 4, focusKey, 
       {query.isLoading && enabled && <div className="spinner grid-spinner" />}
       {query.isError && <ErrorBox error={query.error} onRetry={() => void query.refetch()} focusKey={`${key}-retry`} />}
       {isFetchingNextPage && <div className="spinner grid-spinner" />}
-      {query.isSuccess && !hasNextPage && items.length === 0 && <p className="note">{empty ?? 'Nothing here.'}</p>}
+      {isEmpty && <p className="note">{empty ?? 'Nothing here.'}</p>}
     </FocusContext.Provider>
   )
 }

@@ -66,6 +66,15 @@ Found on the way: (1) `storage.get` returned a stale in-memory copy for a key re
 (2) overlays in the player could be REMOUNTED by Preact when the spinner / note before them appeared or vanished (state lost —
 possibly the player menu jumping on the TV): stable keys + no empty-string children. e2e 29/29, Chromium 56 6/6, unit 49.
 
+## Owner feedback round 2 (2026-10-17)
+1. **Chat with no videos**: ◀ ▶ could not reach Links / Photos / Music / Files. The screen waited for the first video card, then parked
+   focus on the side menu, and switching tabs re-aimed the start focus. Now: an empty first tab puts focus on the tab row at once,
+   the start target never changes with the tab, ▼ from a tab goes into its grid.
+2. **Settings could not scroll below the buttons**: the remote scrolls a page only by moving focus, and Diagnostics was not focusable.
+   Now it is (framed when focused, page scrolls to it). Found on the way: the settings list registered OUTSIDE the screen's focus
+   boundary, so ▲ on the first row sent focus to the hidden Home screen (focus lost). Fixed (`SettingsList`).
+Tests: e2e 31/31 (new: tabs of a chat without videos, Settings down to Diagnostics and back up), Chromium 56 6/6 (settings now scrolled to Diagnostics there too), unit 49.
+
 ## UNVERIFIED (needs the TV / real Telegram) — TV-TEST-CHECKLIST.md
 - **Everything against real Telegram**: connecting from the TV (wss://*.web.telegram.org), QR login, DC migration on login,
   dialogs/search/history mapping (`gram/map.ts`), upload.getFile on other DCs (exported authorization), FILE_REFERENCE refresh

@@ -48,6 +48,10 @@ Photo of the player info line (press ▲ to show it: resolution · codecs · siz
     (OK when you hear the line) — are the lines right afterwards? On a film whose subtitle drifts: sync once at the start, once
     near the end — is it right in the middle too? Size / position / background. Close and reopen the video: timing kept?
 
+## C3. Round 3
+26. A chat or channel **without videos** (e.g. only photos or links): ◀ ▶ go through all tabs, ▼ goes into Photos / Links.
+27. Settings: ▼ past *Clear cache* reaches **Diagnostics** (framed), the page scrolls; ▲ all the way back to the top stays in Settings.
+
 ## D. Speed
 18. Does the picture stutter on big 1080p files while the info line shows a speed lower than the file needs? (Telegram limits the
     download speed of accounts without Premium for some files; the app buffers as much as it can. Write down the speed shown.)

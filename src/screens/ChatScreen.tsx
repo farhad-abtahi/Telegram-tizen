@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import { LinkList } from '../components/LinkList'
 import { MediaGrid } from '../components/MediaGrid'
@@ -27,8 +27,13 @@ export function ChatScreen({ chat, active, initial }: { chat: Chat; active: bool
   const [filter, setFilter] = useState<Tab>(initial ?? 'video')
   const [page, setPage] = useState<{ link: LinkItem; note: string } | null>(null)
   const id = `chat-${chat.id}`
+  // Start on the first item of the tab the chat opened with; if that tab is empty, on the tab itself, so ◀ ▶ reach the
+  // other tabs at once. Fixed for the screen's life: switching tabs never moves focus by itself.
+  const [first] = useState<Tab>(initial ?? 'video')
+  const [firstEmpty, setFirstEmpty] = useState(false)
+  const onFirstEmpty = useCallback(() => setFirstEmpty(true), [])
   return (
-    <Screen id={id} active={active} initialFocus={`${id}-grid-${filter}-0`}>
+    <Screen id={id} active={active} initialFocus={firstEmpty ? `${id}-tabs-${first}` : `${id}-grid-${first}-0`}>
       <SideMenu owner={id} current={chat.kind === 'saved' ? 'saved' : 'home'} content={`${id}-tabs-${filter}`} />
       <div className="content scroll-page">
         <header className="page-head">
@@ -53,6 +58,7 @@ export function ChatScreen({ chat, active, initial }: { chat: Chat; active: bool
                 fetchPage={(cursor) => tg.media(chat, t.id as MediaFilter, cursor)}
                 onOpen={(it, _i, all) => openItem(push, it, all)}
                 empty={`No ${t.label.toLowerCase()} in this chat.`}
+                onEmpty={t.id === first ? onFirstEmpty : undefined}
               />
             ) : null,
           )

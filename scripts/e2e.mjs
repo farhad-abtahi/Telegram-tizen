@@ -108,6 +108,7 @@ await T.test('audio track switch keeps the position', async () => {
 
 await T.test('embedded MKV subtitles show', async () => {
   await A.key(KEY.Down)
+  await waitFor(() => page.evaluate(() => !!document.querySelector('.pmenu')), { what: 'menu' })
   await A.key(KEY.Down) // Subtitles row
   await A.key(KEY.Enter)
   await A.key(KEY.Down) // first subtitle track
@@ -478,6 +479,52 @@ await T.test('subtitle panel: delay with steps, sync to a heard line, speed, loo
   await play('Saved Messages', 'Dual Audio')
   await waitFor(async () => { const p = await snap(); return Math.abs(p.subRate - kept.subRate) < 1e-6 && Math.abs(p.subOffset - kept.subOffset) < 1e-3 && p.textId === -2 }, { what: 'timing + subtitle remembered', timeout: 25000 })
   await leavePlayer()
+})
+
+// ---- owner feedback round 2 ----
+await T.test('chat without videos: Right walks the tabs, Down reaches the photo, Left opens the menu', async () => {
+  await page.evaluate(() => window.__nav.navigate('home'))
+  await page.evaluate(() => window.__tg.dialogs().then(function (d) {
+    window.__nav.push({ name: 'chat', chat: d.items.filter(function (x) { return x.title === 'Family group' })[0] })
+  }))
+  await waitFor(() => page.evaluate(() => /No videos in this chat/.test(document.body.innerText)), { what: 'empty videos tab' })
+  await waitFor(async () => (await focusedIn('.tab')) === 'Videos', { what: 'focus on the Videos tab', timeout: 8000 })
+  const seen = []
+  for (const want of ['Links', 'Photos', 'Music', 'Files']) {
+    await A.key(KEY.Right)
+    await waitFor(async () => (await focusedIn('.tab')) === want, { what: 'tab ' + want })
+    seen.push(want)
+  }
+  for (let i = 0; i < 2; i++) await A.key(KEY.Left)
+  await waitFor(async () => (await focusedIn('.tab')) === 'Photos', { what: 'back to Photos' })
+  await A.key(KEY.Down)
+  await waitFor(async () => /Group photo/.test(await focusedIn('.mcard')), { what: 'photo card focused' })
+  await A.key(KEY.Up)
+  await waitFor(async () => (await focusedIn('.tab')) === 'Photos', { what: 'Up returns to the tab' })
+  await A.key(KEY.Left)
+  await A.key(KEY.Left)
+  await A.key(KEY.Left)
+  await waitFor(() => page.evaluate(() => !!document.querySelector('.screen:not([hidden]) .rail-item.focused')), { what: 'menu opened' })
+  await A.key(KEY.Back)
+})
+
+await T.test('Settings: Down goes past the buttons to Diagnostics (page scrolls)', async () => {
+  await page.evaluate(() => window.__nav.navigate('settings'))
+  await waitFor(async () => /Preferred audio/.test(await focusedIn('.opt')), { what: 'first option focused' })
+  for (let i = 0; i < 12; i++) await A.key(KEY.Down)
+  const r = await page.evaluate(() => {
+    var d = document.querySelector('.screen:not([hidden]) .diag')
+    var b = d.getBoundingClientRect()
+    return { bottom: b.bottom, h: window.innerHeight, focused: !!document.querySelector('.screen:not([hidden]) .diag-block.focused') }
+  })
+  if (!r.focused || r.bottom > r.h + 2) throw new Error(JSON.stringify(r))
+  const trail = []
+  for (let i = 0; i < 12; i++) {
+    await A.key(KEY.Up)
+    trail.push((await focusedIn('')).slice(0, 20))
+  }
+  await waitFor(async () => /Preferred audio/.test(await focusedIn('.opt')), { what: 'back at the top: ' + trail.join(' | ') })
+  await page.evaluate(() => window.__nav.navigate('home'))
 })
 
 await T.test('phone login with code and two-step password', async () => {

@@ -113,6 +113,14 @@ await T.test('app: settings, search keyboard, log overlay', async () => {
   await waitFor(() => page.evaluate(() => /Diagnostics/.test(document.body.innerText)), { what: 'settings' })
   const diag = await page.evaluate(() => (document.querySelector('.diag') || {}).textContent)
   console.log('        ' + String(diag).split('\n').slice(1, 3).join('\n        '))
+  // the remote scrolls the page down to Diagnostics (focusable since round 2)
+  await waitFor(() => page.evaluate(() => !!document.querySelector('.opt.focused')), { what: 'option focused' })
+  for (let i = 0; i < 12; i++) await A.key(KEY.Down)
+  const r = await page.evaluate(() => {
+    var d = document.querySelector('.screen:not([hidden]) .diag-block')
+    return { focused: /focused/.test(d.className), bottom: d.getBoundingClientRect().bottom, h: window.innerHeight }
+  })
+  if (!r.focused || r.bottom > r.h + 2) throw new Error('Diagnostics not reached: ' + JSON.stringify(r))
   await page.evaluate(() => window.__nav.navigate('search'))
   await waitFor(() => page.evaluate(() => document.querySelectorAll('.key').length > 20), { what: 'keyboard' })
   await A.key(KEY.Red)
