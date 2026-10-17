@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { mockTelegram } from './scripts/mock-server.mjs'
 
@@ -32,7 +33,7 @@ function mockAssets(): Plugin {
 
 // GramJS's AES-CTR / AES-IGE modules are swapped for src/tg/gram/fastaes.ts (2-3x less CPU per byte on the TV).
 function fastAes(): Plugin {
-  const fast = new URL('./src/tg/gram/fastaes.ts', import.meta.url).pathname
+  const fast = fileURLToPath(new URL('./src/tg/gram/fastaes.ts', import.meta.url))
   return {
     name: 'fast-aes',
     enforce: 'pre',
@@ -44,7 +45,7 @@ function fastAes(): Plugin {
   }
 }
 
-const shim = (name: string) => new URL(`./src/tg/gram/shims/${name}.ts`, import.meta.url).pathname
+const shim = (name: string) => fileURLToPath(new URL(`./src/tg/gram/shims/${name}.ts`, import.meta.url))
 const MOCK = !!process.env.VITE_MOCK
 
 export default defineConfig({
@@ -69,7 +70,7 @@ export default defineConfig({
       { find: /^(fs|net|socks|node-localstorage|constants|stream)$/, replacement: shim('empty') },
       { find: /^path$/, replacement: 'path-browserify' },
       // The mock build never contains the real Telegram client.
-      ...(MOCK ? [{ find: /^\.\/gram\/client$/, replacement: new URL('./src/tg/mock/client.ts', import.meta.url).pathname }] : []),
+      ...(MOCK ? [{ find: /^\.\/gram\/client$/, replacement: fileURLToPath(new URL('./src/tg/mock/client.ts', import.meta.url)) }] : []),
     ],
   },
   base: './',
