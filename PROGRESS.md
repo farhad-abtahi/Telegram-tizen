@@ -1,0 +1,62 @@
+# PROGRESS
+
+_v0.1 complete in the sandbox (all automated tests green). **Never run on the TV, never connected to real Telegram.**
+Next: owner installs it (INSTALL.md) and goes through TV-TEST-CHECKLIST.md._
+
+## Why this app exists (owner, 2026-10-17)
+"Something like Tele for my Tizen TV. Tele shows content but when I want to play, sometimes it plays, sometimes it doesn't.
+Make it bulletproof." Tele (Android TV, github.com/saieshshirodkar/Tele) uses TDLib for browsing but plays through a third-party
+**"FileToLink" bot** (turns a Telegram file into an HTTP link) and the external **MPV** app: two moving parts outside Telegram,
+the usual cause of "sometimes it does not play". This app has neither: it streams **directly from Telegram over MTProto** with the
+owner's own account, and every failure mode has a recovery (below).
+
+## Architecture
+| Layer | Files | What |
+|---|---|---|
+| Telegram client | `src/tg/gram/*` | GramJS 2.26.22 (pinned) over WebSocket (`socket.ts`: wss forced, connect timeout, no listener leak). `client.ts`: every request has a timeout; network trouble never reads as "logged out"; per-DC download connections, replaced after 2 timeouts; `kick()`; peers remembered (`tg.peers`); QR login (exportLoginToken + updateLoginToken, DC migration), phone + code, 2FA (SRP). `session.ts` keeps auth keys of other DCs. `fastaes.ts` replaces GramJS's AES (vite plugin). `shims/` replace Node modules. |
+| Model / mock | `src/tg/types.ts`, `api.ts`, `mock/*` | Plain JSON model; the mock (VITE_MOCK build) is a fake Telegram over `tests/media` with fault injection; `mock/tizen.ts` fakes AVPlay + filesystem. |
+| File reading | `src/tg/fileSource.ts` | 512 KB chunks (always valid for upload.getFile), read-ahead window, 2–4 parallel requests, LRU cache, retries forever with backoff, FLOOD_WAIT honoured, FILE_REFERENCE_EXPIRED → refetch the message (single flight, requests paused meanwhile), FILE_MIGRATE followed; only "gone"/"logged out" is fatal. |
+| Media | `src/media/*` | `mp4demux.ts` (mp4box.js, moov anywhere, edit lists → no negative times), `mkvdemux.ts` (own EBML demuxer: Cues seek or bisect, lacing, header stripping, zlib, B-frame DTS from sorted PTS, SRT/ASS text), `fmp4.ts` (init + moof/mdat), `codecs.ts` (avcC/hvcC/vpcC/av1C/esds/dac3/dec3/dOps, RFC 6381 strings). |
+| Player | `src/player/*` | Engines: **mse** (stream: demux → fMP4 → MediaSource; buffer target 60 s / 150 s paused, eviction, QuotaExceeded → shrink, gap jumping), **avplay** (download to TV storage → Samsung AVPlay, plays almost anything incl. AVI/TS; last download kept for re-watching), **native** (≤120 MB in memory, music). `controller.ts`: engine plan, `unsupported` → next engine, `decode` → reload ×2 then next, frozen picture → nudge / reload / next, no bytes for 40 s → `kick()`, last resort: video without sound, position saved every 5 s + before engine teardown. `Player.tsx`: OSD, debounced seeking (one real seek per burst of key presses), menu (audio / subtitles / .srt from the chat), resume question, next-episode countdown (posting order), Next/Prev keys. |
+| Screens | `src/screens/*`, `src/components/*` | Setup (api key by remote), Login (QR / phone / 2FA), Chats (+ Continue watching, Archived), Chat (Videos = video messages + video files merged / Photos / Music / Files), Search (global), Photo viewer, Settings + Diagnostics. Windowed lists and grids, memoised tiles, thumbnails 3 at a time and paused during playback, stripped (inline) previews. |
+
+## Tested and passing (sandbox)
+- `npm test`: **39 unit tests** — SHA-1/256/512 + PBKDF2 = Node; fast AES-CTR/IGE = OpenSSL and = GramJS; FileSource (retries,
+  timeouts, flood wait, reference refresh incl. the parallel regression, DC migrate, gone, cache bound); MP4 and MKV remux of
+  ffmpeg-made files (H.264 with B-frames, VP9, AAC, AC-3, Opus; moov at end) **decoded by ffmpeg with every frame**, presentation
+  order checked by ffprobe, seeking to keyframes; stripped-thumbnail JPEG decoded by Pillow; TvSession.
+- `npm run test:e2e`: **19/19** in headless modern Chromium on the mock build — QR login, remote navigation, MKV streaming,
+  seek bursts, audio switch, embedded subtitles, **30 % failed requests + flood waits + expired references**, expired reference
+  refresh, **dead connection → kick → continues**, deleted file → clear error + Try again, unsupported codec → every engine → clear
+  error, TV-player fallback (fake AVPlay), forced TV player, resume question, Continue watching row, next episode (posting order)
+  + Next key, MP3, photo viewer, global search, phone + code + 2FA login.
+- `npm run test:chrome56`: **5/5 in REAL Chromium 56** (Tizen 4 engine): GramJS crypto/TL/client start on a `file://` page,
+  remux frame counts = ffprobe for 5 files, app flow (login → chats → media → player → back), settings/search/log, no script errors.
+- Performance (Chromium 56, `node scripts/perf56.mjs 6` = CPU slowed 6×): per 512 KB received, GramJS's own crypto cost
+  ~750 ms → now ~45 ms (fast AES 21+17 ms, SHA-256 via WebCrypto 5 ms). Cause found: Chrome 56's optimiser does not optimise
+  functions whose hot loops use `let`/`const` (3–8× slower) → hot loops use `var`.
+- `npm run build:wgt`: unsigned .wgt (≈520 KB zipped, bundle 1.27 MB), api_hash only in config.json (checked), no mock in it.
+
+## UNVERIFIED (needs the TV / real Telegram) — TV-TEST-CHECKLIST.md
+- **Everything against real Telegram**: connecting from the TV (wss://*.web.telegram.org), QR login, DC migration on login,
+  dialogs/search/history mapping (`gram/map.ts`), upload.getFile on other DCs (exported authorization), FILE_REFERENCE refresh
+  via messages/channels.getMessages, flood waits for accounts without Premium (`FLOOD_PREMIUM_WAIT_x` handled as a wait). [TV?]
+- Whether the owner's network reaches Telegram at all (if Telegram is filtered: router VPN; MTProxy is impossible in a web app).
+- **MSE on Tizen 4 with our fMP4**: H.264 is known to work there (hls.js did, 1080p and 4K); HEVC, AC-3/E-AC-3 and Opus in MP4
+  via MSE are unknown → Settings → Diagnostics shows it; unsupported audio falls back to the TV player.
+- **TV player path**: `tizen.filesystem` 'downloads' + `writeBase64` speed, free-space query, AVPlay opening a `file://` URI,
+  AVPlay track info / `setSelectTrack` / subtitles; privileges filesystem.read/write + mediastorage in config.xml. [TV?]
+- `crypto.subtle` on the packaged app (works on file:// in desktop Chromium 56; if missing, JS SHA-256 is used: ~3× slower).
+- Real throughput on the TV CPU (estimate from the 6× slowdown: ≈12 MB/s per core for crypto; video bitrates are 0.3–3 MB/s).
+- Remote keys Next/Prev/FF/RW codes on this remote (registered as in 30nama).
+
+## Decisions
+- GramJS (pure JS, works on Chromium 56) instead of TDLib/tdweb (WebAssembly arrived in Chrome 57; asm.js build too heavy).
+- Own API key in config.json (like Tele) — Telegram requires every app to have one; never another app's key.
+- English UI; Persian text in names/captions/subtitles renders RTL by itself (`dir="auto"`), Vazirmatn font bundled.
+- Streaming first; download-then-play only as fallback (needs free space; the last download is kept, earlier ones deleted).
+- No bots, no third-party servers, nothing that bypasses Telegram's limits.
+
+## Next
+1. Owner: INSTALL.md, then TV-TEST-CHECKLIST.md (photos + answers).
+2. Fix what the TV shows; then features the owner asks for (e.g. a "Movies" view of a channel, favourite channels on Home).

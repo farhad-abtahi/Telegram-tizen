@@ -1,0 +1,56 @@
+// Screenshots of the main screens (mock build) for a visual check.   node scripts/shots.mjs [outDir]
+import fs from 'node:fs'
+import { launch } from './run-page.mjs'
+import { app, serve, sleep, waitFor, KEY } from './e2e-lib.mjs'
+
+const out = process.argv[2] || 'tests/artifacts'
+fs.mkdirSync(out, { recursive: true })
+const srv = await serve('dist-mock', 4184)
+const { page, close } = await launch(9449)
+const A = app(page)
+const shot = async (n) => page.screenshot(`${out}/${n}.png`)
+await page.goto(srv.url + '/')
+await page.evaluate(() => localStorage.clear())
+await page.goto(srv.url + '/')
+await waitFor(() => page.evaluate(() => !!document.querySelector('.qr')))
+await shot('01-login')
+await A.mock('m.scan()')
+await waitFor(async () => /Saved Messages/.test(await A.focused()))
+await shot('02-chats')
+await A.key(KEY.Enter)
+await waitFor(() => page.evaluate(() => !!document.querySelector('.screen:not([hidden]) .mcard.focused')), { timeout: 20000 })
+await sleep(1500)
+await shot('03-chat-videos')
+await A.key(KEY.Enter)
+await waitFor(async () => (await A.player())?.status === 'playing', { timeout: 20000 })
+await sleep(1200)
+await A.key(KEY.Up)
+await shot('04-player-osd')
+await A.key(KEY.Down)
+await sleep(300)
+await shot('05-player-menu')
+await A.key(KEY.Back)
+await A.key(KEY.Back)
+await A.key(KEY.Back)
+await sleep(500)
+await page.evaluate(() => window.__nav.navigate('search'))
+await sleep(500)
+await page.evaluate(() => {
+  ;['e', 'p', 'i'].forEach(function (c, i) {
+    setTimeout(function () {
+      var k = Array.prototype.filter.call(document.querySelectorAll('.screen:not([hidden]) .key'), function (x) { return x.textContent === c })[0]
+      k.click()
+    }, i * 100)
+  })
+})
+await sleep(2500)
+await shot('06-search')
+await page.evaluate(() => window.__nav.navigate('settings'))
+await sleep(800)
+await shot('07-settings')
+await page.evaluate(() => window.__nav.navigate('home'))
+await sleep(800)
+await shot('08-home-continue')
+close()
+await srv.close()
+console.log('screenshots in', out)
