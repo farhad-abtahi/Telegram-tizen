@@ -90,8 +90,20 @@ No phone camera? Choose **Log in with phone number** on the TV: number → the c
 Home: **Continue watching** at the top — OK on a card: *Resume*, *Start over* or *Remove from Continue watching*.
 In a chat: tabs **Videos · Links · Photos · Music · Files**. *Links* lists the links posted in the chat: video files and `.m3u8`
 streams play on the TV, links to Telegram posts open that post's video, web pages show a QR code to open them on your phone.
-Subtitles: ▼ in the player → Subtitles → *Subtitle file from this chat…* (`.srt`, `.ass`, `.vtt` or a `.zip` of them). Your choice
-and its timing (*Show lines earlier / later*) are remembered for that video; a file whose name matches the video is loaded by itself.
+Subtitles: ▼ in the player → Subtitles → *Subtitle file from this chat…* (`.srt`, `.ass`, `.vtt` or a `.zip` of them). A file whose
+name matches the video is loaded by itself.
+
+**Subtitle timing & look** — press **Yellow** while subtitles are on (or ▼ → Subtitles → *Timing & look…*). The video keeps playing.
+▲▼ choose a row, ◀ ▶ change it:
+| Row | What it does |
+|---|---|
+| Delay | ◀ lines earlier, ▶ lines later, by the Step |
+| Step | 0.1 s · 0.5 s · 1 s · 5 s · 30 s · 1 min (big jumps for a subtitle that is minutes off) |
+| Sync to a line | shows the next line; press **OK the moment you hear it** (◀ ▶ = another line). Do it a second time later in the film: then a subtitle that drifts more and more (made for another frame rate) is corrected too |
+| Speed | frame-rate fixes: 23.976 ↔ 25 fps, 24 ↔ 25, 23.976 ↔ 24; past them fine steps of 0.1 % |
+| Size · Position · Background | Small … Extra large · Bottom / Higher / Top · Dark box / Outline / Shadow |
+| Reset timing · Done | |
+Delay and speed are remembered for each video (also for subtitles inside the MKV); size, position and background for all videos.
 
 Settings: preferred audio language (Original / Persian / English), player (Automatic / Stream / TV player), download connections,
 subtitle size, **Clear cache**, **Clear Continue watching**, log out, and **Diagnostics** (what this TV can play).

@@ -214,6 +214,23 @@ html:not(.anim) .spinner.center { animation-name: spin-center !important; }
 .subtitle-layer span { background: rgba(0, 0, 0, 0.6); padding: 2px 16px; margin-top: 4px; font-size: 44px; line-height: 1.35; border-radius: 6px; text-shadow: 0 2px 4px #000; }
 .sub-small .subtitle-layer span { font-size: 34px; }
 .sub-large .subtitle-layer span { font-size: 56px; }
+.sub-xl .subtitle-layer span { font-size: 68px; }
+.subpos-raised .subtitle-layer { bottom: 200px; }
+.subpos-top .subtitle-layer { bottom: auto; top: 70px; }
+.player.osd-on.subpos-top .subtitle-layer { bottom: auto; }
+.subbg-outline .subtitle-layer span { background: transparent; text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 6px #000; }
+.subbg-none .subtitle-layer span { background: transparent; text-shadow: 0 2px 6px #000; }
+/* subtitle timing & look panel: top right, the video and its lines stay visible */
+.subpanel { position: absolute; top: 40px; right: 40px; width: 860px; background: rgba(14, 22, 33, 0.94); border-radius: 22px; padding: 30px 34px; z-index: 45; }
+.subpanel h3 { font-size: 34px; margin-bottom: 6px; }
+.subpanel .sp-now { font-size: 22px; color: var(--text-3); margin-bottom: 18px; }
+.sp-row { display: flex; align-items: center; padding: 14px 20px; border-radius: 14px; font-size: 26px; }
+.sp-row.sel { background: var(--focus); color: var(--focus-ink); }
+.sp-label { flex: 0 0 240px; opacity: 0.8; }
+.sp-value { flex: 1 1 auto; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-arrows { flex: 0 0 auto; opacity: 0.6; margin-left: 12px; }
+.sp-line { font-weight: 400; display: block; white-space: normal; max-height: 72px; overflow: hidden; }
+.sp-hint { font-size: 20px; color: var(--text-3); margin-top: 14px; line-height: 1.5; }
 .next-card { position: absolute; right: 80px; bottom: 260px; background: rgba(14, 22, 33, 0.94); padding: 30px 40px; border-radius: 20px; max-width: 760px; }
 .next-title { font-size: 34px; font-weight: 700; margin: 10px 0; }
 .pmenu { position: absolute; top: 0; right: 0; bottom: 0; width: 760px; background: rgba(14, 22, 33, 0.96); padding: 60px 40px; z-index: 40; overflow: hidden; }

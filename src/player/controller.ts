@@ -19,6 +19,7 @@ import { fsAvailable } from '../lib/tizenfs'
 import { httpFetcher, probe } from '../lib/http'
 import { isStream } from '../tg/links'
 import { HlsEngine } from './engines/hlsEngine'
+import { fromAnchors, NO_TIMING, toSub, type Anchor, type Timing } from './subtitles/timing'
 
 export type Status = 'loading' | 'downloading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'
 
@@ -43,6 +44,7 @@ export type Snapshot = {
   height: number
   codecs: string
   subOffset: number
+  subRate: number
 }
 
 export type ControllerDeps = {
@@ -353,16 +355,44 @@ export class PlayerController {
     this.set({ textId: this.textId })
   }
 
-  /** Subtitle timing correction in seconds (+ = lines later). */
-  private subOffset = 0
+  /** Subtitle timing: shift (+ = lines later) and speed (frame-rate drift). See subtitles/timing.ts. */
+  private timing: Timing = NO_TIMING
+  private anchors: Anchor[] = []
+  setSubTiming(tm: Timing, keepAnchors = false) {
+    this.timing = { offset: Math.round(tm.offset * 1000) / 1000, rate: tm.rate }
+    if (!keepAnchors) this.anchors = []
+    this.set({ subOffset: this.timing.offset, subRate: this.timing.rate, cue: this.cueAt(this.position()) })
+  }
   setSubOffset(s: number) {
-    this.subOffset = Math.round(s * 10) / 10
-    this.set({ subOffset: this.subOffset, cue: this.cueAt(this.position()) })
+    this.setSubTiming({ offset: s, rate: this.timing.rate }, true)
+  }
+  subTiming(): Timing {
+    return this.timing
+  }
+  /** Lines around the current moment, for "sync to the line you hear" (times = subtitle file times). */
+  nearbyCues(before = 2, after = 6): { index: number; start: number; text: string }[] {
+    if (!this.cues.length) return []
+    const s = toSub(this.position(), this.timing)
+    let i = 0
+    while (i < this.cues.length && this.cues[i].start <= s) i++
+    const out: { index: number; start: number; text: string }[] = []
+    for (let k = Math.max(0, i - before); k < Math.min(this.cues.length, i + after); k++) out.push({ index: k, start: this.cues[k].start, text: this.cues[k].text })
+    return out
+  }
+  /** The viewer hears line `index` now: re-time the subtitles (1 point = shift, 2 points far apart = shift + speed). */
+  syncToCue(index: number): { points: number; timing: Timing } | null {
+    const c = this.cues[index]
+    if (!c) return null
+    this.anchors = this.anchors.filter((a) => Math.abs(a.s - c.start) > 1)
+    this.anchors.push({ t: this.position(), s: c.start })
+    if (this.anchors.length > 3) this.anchors.shift()
+    this.setSubTiming(fromAnchors(this.anchors, this.timing), true)
+    return { points: this.anchors.length, timing: this.timing }
   }
 
   private cueAt(time: number): string {
     if (this.textId === null || !this.cues.length) return ''
-    const t = time - this.subOffset
+    const t = toSub(time, this.timing)
     let lo = 0
     let hi = this.cues.length - 1
     let hit = -1
@@ -462,5 +492,5 @@ export class PlayerController {
 }
 
 function blank(): Snapshot {
-  return { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '', subOffset: 0 }
+  return { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '', subOffset: 0, subRate: 1 }
 }

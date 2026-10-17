@@ -23,7 +23,9 @@ const OPTIONS: Opt<keyof S>[] = [
   { key: 'audioLang', label: 'Preferred audio', values: [{ v: 'original', label: 'Original (file default)' }, { v: 'per', label: 'Persian' }, { v: 'eng', label: 'English' }], note: 'Used when a video has several audio tracks.' },
   { key: 'engine', label: 'Player', values: [{ v: 'auto', label: 'Automatic (recommended)' }, { v: 'mse', label: 'Stream (starts at once)' }, { v: 'avplay', label: 'TV player (downloads first)' }], note: 'Automatic streams, and switches to the TV player for files the stream cannot play.' },
   { key: 'parallel', label: 'Download connections', values: [{ v: 2, label: '2' }, { v: 3, label: '3 (default)' }, { v: 4, label: '4' }] },
-  { key: 'subSize', label: 'Subtitle size', values: [{ v: 'small', label: 'Small' }, { v: 'normal', label: 'Normal' }, { v: 'large', label: 'Large' }] },
+  { key: 'subSize', label: 'Subtitle size', values: [{ v: 'small', label: 'Small' }, { v: 'normal', label: 'Normal' }, { v: 'large', label: 'Large' }, { v: 'xl', label: 'Extra large' }] },
+  { key: 'subPos', label: 'Subtitle position', values: [{ v: 'bottom', label: 'Bottom' }, { v: 'raised', label: 'Higher' }, { v: 'top', label: 'Top' }] },
+  { key: 'subBg', label: 'Subtitle background', values: [{ v: 'box', label: 'Dark box' }, { v: 'outline', label: 'Outline' }, { v: 'none', label: 'None (shadow)' }] },
 ] as Opt<keyof S>[]
 
 const CODECS: [string, string][] = [

@@ -1,6 +1,8 @@
 // localStorage wrapper that can never throw: private windows, cleared site data and quota errors
 // fall back to an in-memory map, so the app renders and works (without persistence) either way.
 const mem = new Map<string, string>()
+// keys whose last write did not reach localStorage (quota): read from memory
+const failedWrites = new Set<string>()
 
 function ls(): Storage | null {
   try {
@@ -21,9 +23,15 @@ export const storage = {
     }
   },
   get(key: string): string | null {
+    // localStorage is the truth when it works (a key removed there must not come back from the memory copy);
+    // the memory copy only covers a missing / blocked / full localStorage
     try {
-      const v = ls()?.getItem(key)
-      if (v !== undefined && v !== null) return v
+      const l = ls()
+      if (l) {
+        const v = l.getItem(key)
+        if (v !== null) return v
+        return mem.has(key) && failedWrites.has(key) ? mem.get(key)! : null
+      }
     } catch {
       /* fall through to memory */
     }
@@ -33,8 +41,10 @@ export const storage = {
     mem.set(key, value)
     try {
       ls()?.setItem(key, value)
+      failedWrites.delete(key)
     } catch {
       /* quota or blocked: memory copy stays */
+      failedWrites.add(key)
     }
   },
   remove(key: string): void {

@@ -51,7 +51,7 @@ export function createRunner(only, onFail) {
       if (process.env.FROM && results.length > 0 && !started) {
         if (!name.toLowerCase().includes(process.env.FROM.toLowerCase())) return
       }
-      started = true
+      if (results.length > 0) started = true
       const t0 = Date.now()
       try {
         await fn()
@@ -124,4 +124,4 @@ export const app = (page) => ({
   }, expr),
 })
 
-export const KEY = { Back: 10009, Enter: 13, Left: 37, Up: 38, Right: 39, Down: 40, Red: 403, Play: 415, Pause: 19, PlayPause: 10252, FF: 417, RW: 412, Next: 10233, Prev: 10232, Stop: 413 }
+export const KEY = { Yellow: 405, Back: 10009, Enter: 13, Left: 37, Up: 38, Right: 39, Down: 40, Red: 403, Play: 415, Pause: 19, PlayPause: 10252, FF: 417, RW: 412, Next: 10233, Prev: 10232, Stop: 413 }

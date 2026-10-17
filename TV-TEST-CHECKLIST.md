@@ -44,6 +44,10 @@ Photo of the player info line (press ▲ to show it: resolution · codecs · siz
     For one that did not: Red log photo (the line starting with `link` shows what the server answered).
 24. Subtitles: a `.zip` subtitle from a channel; *Show lines later/earlier*; close and reopen the video: same subtitle, same timing?
 
+25. Subtitle panel (Yellow while subtitles show): does the Yellow key open it? Delay with steps 0.1 s and 1 min; *Sync to a line*
+    (OK when you hear the line) — are the lines right afterwards? On a film whose subtitle drifts: sync once at the start, once
+    near the end — is it right in the middle too? Size / position / background. Close and reopen the video: timing kept?
+
 ## D. Speed
 18. Does the picture stutter on big 1080p files while the info line shows a speed lower than the file needs? (Telegram limits the
     download speed of accounts without Premium for some files; the app buffers as much as it can. Write down the speed shown.)

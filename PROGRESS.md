@@ -56,6 +56,16 @@ owner's own account, and every failure mode has a recovery (below).
 Tests: unit 45, e2e **28/28** (new: row order + remove, left menu safety net, clear cache, 5 link kinds, zip subtitle + memory),
 Chromium 56 **6/6** (new: row order). Not yet seen on the TV.
 
+## Owner request: professional subtitle sync (2026-10-17)
+Subtitle panel (`player/SubtitlePanel.tsx`, Yellow key or ▼ → Subtitles → Timing & look): delay with steps 0.1 s … 1 min; **sync to a
+heard line** (OK when the line is heard; ◀ ▶ another line); two sync points ≥ 30 s apart solve delay AND speed (frame-rate drift),
+absurd speeds (outside 0.9–1.1) ignored; speed presets 23.976↔25, 24↔25, 23.976↔24 + ±0.1 % steps (changing speed keeps the line
+on screen in place); size (+ Extra large), position (bottom / higher / top), background (box / outline / shadow); reset.
+Timing = video t = s × rate + offset (`subtitles/timing.ts`, unit-tested), remembered per video (`tv.subtiming`, also for MKV tracks).
+Found on the way: (1) `storage.get` returned a stale in-memory copy for a key removed from localStorage (now only after a failed write);
+(2) overlays in the player could be REMOUNTED by Preact when the spinner / note before them appeared or vanished (state lost —
+possibly the player menu jumping on the TV): stable keys + no empty-string children. e2e 29/29, Chromium 56 6/6, unit 49.
+
 ## UNVERIFIED (needs the TV / real Telegram) — TV-TEST-CHECKLIST.md
 - **Everything against real Telegram**: connecting from the TV (wss://*.web.telegram.org), QR login, DC migration on login,
   dialogs/search/history mapping (`gram/map.ts`), upload.getFile on other DCs (exported authorization), FILE_REFERENCE refresh

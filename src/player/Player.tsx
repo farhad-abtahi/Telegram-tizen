@@ -14,6 +14,8 @@ import { tg } from '../tg'
 import type { MediaItem } from '../tg/types'
 import { PlayerController, type Snapshot } from './controller'
 import { loadSubtitleBytes, nameScore, subChoice } from './subtitles/load'
+import { timingStore } from './subtitles/timing'
+import { SubtitlePanel } from './SubtitlePanel'
 
 const OSD_MS = 4000
 const SEEK_COMMIT_MS = 700
@@ -28,6 +30,8 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
   const [ask, setAsk] = useState(!noAsk && at !== undefined && at > 20)
   const [osd, setOsd] = useState(true)
   const [menu, setMenu] = useState<Menu>(null)
+  const [subPanel, setSubPanel] = useState(false)
+  const look = useSyncExternalStore(settings.subscribe, settings.get)
   const [pending, setPending] = useState<number | null>(null)
   const [countdown, setCountdown] = useState<number | null>(null)
   const [ext, setExt] = useState<MediaItem[] | null>(null)
@@ -65,6 +69,9 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
   useEffect(() => {
     if (!ctl || ask) return
     ctl.open(item, at && at > 20 ? at : 0)
+    // subtitle timing chosen earlier for this video (shift + speed)
+    const tm = timingStore.get(item.key)
+    if (tm) ctl.setSubTiming(tm)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctl, ask])
 
@@ -129,7 +136,7 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
         }
         if (!is(e, 'Back')) setCountdown(null)
       }
-      if (menu) return // the menu handles its own keys
+      if (menu || subPanel) return // the menu / subtitle panel handle their own keys
       if (is(e, 'Back')) {
         if (s.status !== 'error' && osd && s.status === 'playing') {
           e.preventDefault()
@@ -159,6 +166,9 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
       else if (is(e, 'Down')) {
         setMenu('main')
         setOsd(true)
+      } else if (is(e, 'Yellow')) {
+        if (ctl.snapshot().textId !== null) setSubPanel(true)
+        else toast('Turn subtitles on first: ▼ → Subtitles.')
       } else if (is(e, 'Up')) poke()
       else if (is(e, 'NextTrack') && nextItem) goTo(nextItem)
       else if (is(e, 'PrevTrack') && prevItem) goTo(prevItem)
@@ -167,7 +177,7 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, ask, ctl, menu, osd, s.status, seekBy, poke, back, countdown, nextItem, prevItem, goTo])
+  }, [active, ask, ctl, menu, subPanel, osd, s.status, seekBy, poke, back, countdown, nextItem, prevItem, goTo])
 
   // focus
   useEffect(() => {
@@ -191,8 +201,10 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
         log('subtitles', true, `${r.file}: ${r.cues.length} lines (${r.encoding})`)
         if (!ctlRef.current) return
         ctlRef.current.setCues(r.cues)
-        ctlRef.current.setSubOffset(offset)
-        subChoice.set(item.key, { sub, offset })
+        // timing remembered for this video wins; older saves only kept a shift
+        const tm = timingStore.get(item.key)
+        ctlRef.current.setSubTiming(tm ?? { offset, rate: 1 })
+        subChoice.set(item.key, { sub, offset: tm ? tm.offset : offset })
         toast(how === 'chosen' ? `Subtitles: ${title(r.file)}` : `Subtitles from the chat: ${title(r.file)}  (▼ to change)`)
         return
       } catch (e) {
@@ -242,7 +254,7 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
 
   return (
     <FocusContext.Provider value={focusKey}>
-      <div ref={ref} className={`player ${osd || s.status !== 'playing' ? 'osd-on' : ''} sub-${settings.get().subSize}`}>
+      <div ref={ref} className={`player ${osd || s.status !== 'playing' ? 'osd-on' : ''} sub-${look.subSize} subpos-${look.subPos} subbg-${look.subBg}`}>
         <video ref={video} className="video" playsInline />
         {audioOnly && (
           <div className="audio-art">
@@ -252,7 +264,7 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
             </div>
           </div>
         )}
-        {s.cue && (
+        {!!s.cue && (
           <div className="subtitle-layer">
             {s.cue.split('\n').map((l, i) => (
               <span key={i} dir="auto">
@@ -267,7 +279,7 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
             <div className="status-text">{statusText(s)}</div>
           </div>
         )}
-        {s.note && !busy && s.status !== 'error' && <div className="player-note">{s.note}</div>}
+        {!!s.note && !busy && s.status !== 'error' && <div className="player-note">{s.note}</div>}
         {s.status === 'error' && (
           <div className="state-box centered player-error">
             <p className="error">{s.error}</p>
@@ -296,7 +308,7 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
                 {clock(shown)} / {clock(s.duration || item.duration || 0)}
               </span>
               <span className="osd-info">{osdInfo(s, item)}</span>
-              <span className="osd-keys">OK pause · ◀▶ seek · ▼ audio / subtitles{nextItem ? ' · ⏭ next' : ''}</span>
+              <span className="osd-keys">OK pause · ◀▶ seek · ▼ audio / subtitles{s.textId !== null ? ' · Yellow subtitle timing' : ''}{nextItem ? ' · ⏭ next' : ''}</span>
             </div>
           </div>
         )}
@@ -319,8 +331,22 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
             }}
           />
         )}
+        {subPanel && ctl && (
+          <SubtitlePanel
+            key="subpanel"
+            ctl={ctl}
+            s={s}
+            onChange={(t) => {
+              timingStore.set(item.key, t)
+              const c = subChoice.get(item.key)
+              if (c) subChoice.set(item.key, { ...c, offset: t.offset })
+            }}
+            onClose={() => setSubPanel(false)}
+          />
+        )}
         {menu && ctl && (
           <PlayerMenu
+            key="pmenu"
             menu={menu}
             s={s}
             ext={ext}
@@ -335,11 +361,9 @@ export function Player({ item, list, at, active, noAsk }: { item: MediaItem; lis
               if (id === null) subChoice.clear(item.key)
               ctl.setText(id)
             }}
-            onOffset={(d) => {
-              const o = Math.round((s.subOffset + d) * 10) / 10
-              ctl.setSubOffset(o)
-              const c = subChoice.get(item.key)
-              if (c) subChoice.set(item.key, { ...c, offset: o })
+            onTiming={() => {
+              setMenu(null)
+              setSubPanel(true)
             }}
             onExternal={openExternal}
             onExtPick={(x) => void loadExternal(x)}
@@ -411,8 +435,8 @@ function ResumeAsk({ at, onResume, onRestart }: { at: number; onResume: () => vo
   )
 }
 
-function PlayerMenu({ menu, s, ext, onClose, onMenu, onAudio, onText, onExternal, onExtPick, onOffset }: {
-  onOffset: (delta: number) => void
+function PlayerMenu({ menu, s, ext, onClose, onMenu, onAudio, onText, onExternal, onExtPick, onTiming }: {
+  onTiming: () => void
   menu: Exclude<Menu, null>
   s: Snapshot
   ext: MediaItem[] | null
@@ -463,8 +487,7 @@ function PlayerMenu({ menu, s, ext, onClose, onMenu, onAudio, onText, onExternal
       { label: 'Subtitle file from this chat…', on: s.textId === -2, press: onExternal },
       ...(s.textId !== null
         ? [
-            { label: `Show lines earlier (now ${s.subOffset > 0 ? '+' : ''}${s.subOffset.toFixed(1)} s)`, press: () => onOffset(-0.5) },
-            { label: `Show lines later (now ${s.subOffset > 0 ? '+' : ''}${s.subOffset.toFixed(1)} s)`, press: () => onOffset(0.5) },
+            { label: `Timing & look… (delay ${s.subOffset > 0 ? '+' : ''}${s.subOffset.toFixed(1)} s · Yellow key)`, press: onTiming },
           ]
         : []),
     ]
@@ -499,5 +522,5 @@ function MenuRow({ label, on, disabled, press, focusKey }: { label: string; on?:
 }
 
 const noSub = () => () => undefined
-const BLANK: Snapshot = { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '', subOffset: 0 }
+const BLANK: Snapshot = { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '', subOffset: 0, subRate: 1 }
 const blankSnap = () => BLANK
