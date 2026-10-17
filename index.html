@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
+    <title>Telegram TV</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <!-- AVPlay draws on a video plane behind the page; this object is its mount point (Tizen only). -->
+    <object id="avplayer" type="application/avplayer"></object>
+    <!-- Samsung product API (screensaver, AVPlay); only resolves inside the TV runtime. -->
+    <script src="$WEBAPIS/webapis/webapis.js"></script>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>

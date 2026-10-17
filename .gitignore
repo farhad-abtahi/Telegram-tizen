@@ -1,0 +1,33 @@
+# secrets and session data: NEVER commit
+config.json
+.env
+.env.*
+*.har
+*.p12
+*.pwd
+*.pem
+*.key
+author.*
+distributor.*
+# raw captures (only redacted summaries may be shared, and only in chat)
+captures/
+*.summary.json
+snippet.json
+# build / tooling
+node_modules/
+dist/
+dist-mock/
+build/
+reference/
+*.wgt
+.chromium*/
+.tizen/
+.buildResult/
+tests/artifacts/
+coverage/
+*.log
+.DS_Store
+dist-smoke/
+scripts/scratch/
+tests/media/*
+!tests/media/make.sh
