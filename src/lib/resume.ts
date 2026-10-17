@@ -37,6 +37,10 @@ export const resume = {
     map.delete(key)
     version.set(version.get() + 1)
   },
+  clear() {
+    map.values().forEach((r) => map.delete(r.item.key))
+    version.set(version.get() + 1)
+  },
   /** newest first */
   list(): Resume[] {
     return map.values().reverse()

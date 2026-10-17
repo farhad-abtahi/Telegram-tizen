@@ -6,18 +6,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const DIR = path.join(import.meta.dirname, '..', 'tests', 'media')
-const TYPES = { mp4: 'video/mp4', mkv: 'video/x-matroska', mp3: 'audio/mpeg', jpg: 'image/jpeg', srt: 'text/plain; charset=utf-8' }
+const TYPES = { m3u8: 'application/vnd.apple.mpegurl', m4s: 'video/iso.segment', mp4: 'video/mp4', mkv: 'video/x-matroska', mp3: 'audio/mpeg', jpg: 'image/jpeg', srt: 'text/plain; charset=utf-8' }
 
 export function mockTelegram() {
   return (req, res, next) => {
     const url = new URL(req.url, 'http://x')
     if (url.pathname === '/mock/index.json') {
-      const list = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => !f.endsWith('.sh')).map((name) => ({ name, size: fs.statSync(path.join(DIR, name)).size })) : []
+      const list = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => !f.endsWith('.sh') && fs.statSync(path.join(DIR, f)).isFile()).map((name) => ({ name, size: fs.statSync(path.join(DIR, name)).size })) : []
       res.setHeader('Content-Type', 'application/json')
       res.end(JSON.stringify(list))
       return
     }
-    const m = /^\/mock\/files\/([\w.-]+)$/.exec(url.pathname)
+    // /mock/stream/<x> = a link without a file extension that serves a video (the app must probe it)
+    const m = /^\/mock\/files\/((?:hls\/)?[\w.-]+)$/.exec(url.pathname) || (/^\/mock\/stream\//.test(url.pathname) ? [null, 'long.mp4'] : null)
     if (!m) return next()
     const file = path.join(DIR, m[1])
     if (!fs.existsSync(file)) {

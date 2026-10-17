@@ -29,7 +29,7 @@ export function Search({ active }: { active: boolean }) {
   }, [text])
   return (
     <Screen id="search" active={active} initialFocus="search-kb-first">
-      <SideMenu current="search" content="search-kb-first" />
+      <SideMenu owner="search" current="search" content="search-kb-first" />
       <div className="content search-page">
         <div className="search-left">
           <div className="input" dir="auto">

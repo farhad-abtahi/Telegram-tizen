@@ -120,6 +120,28 @@ await T.test('app: settings, search keyboard, log overlay', async () => {
   await A.key(KEY.Red)
 })
 
+await T.test('Continue watching row: Right reaches every card one by one (Chromium 56)', async () => {
+  await page.evaluate(() => window.__tg.dialogs().then(function (d) {
+    var c = d.items.filter(function (x) { return x.title === 'Big channel' })[0]
+    return window.__tg.media(c, 'video').then(function (p) {
+      var list = p.items.slice(0, 6).map(function (it, i) { return [it.key, { item: it, time: 25 + i, duration: 120, at: Date.now() - i * 1000 }] })
+      localStorage.setItem('tv.resume', JSON.stringify(list.reverse()))
+    })
+  }))
+  await page.goto(URL0 + '/')
+  const name = () => page.evaluate(() => { var e = document.querySelector('.screen:not([hidden]) .mcard.focused .mcard-name'); return e ? e.textContent : '' })
+  await waitFor(async () => /Episode 70/.test(await name()), { timeout: 30000, what: 'first card focused' })
+  const seen = []
+  for (let i = 0; i < 6; i++) {
+    seen.push(await name())
+    await A.key(KEY.Right, 1, 250)
+  }
+  console.log('        ' + seen.join(', '))
+  if (seen.join(',') !== 'Episode 70,Episode 69,Episode 68,Episode 67,Episode 66,Episode 65') throw new Error('order: ' + seen.join(','))
+  await A.key(KEY.Left, 6, 250)
+  await waitFor(() => page.evaluate(() => !!document.querySelector('.screen:not([hidden]) .rail.open')), { what: 'Left of the first card opens the menu' })
+})
+
 const errs = page.errors.filter((e) => !/config\.json|webapis/.test(e))
 if (errs.length) console.log('page errors:\n  ' + errs.join('\n  '))
 await T.test('no script errors on Chromium 56', async () => {

@@ -78,7 +78,7 @@ export default function App({ hasCredentials }: { hasCredentials: boolean }) {
       case 'chat':
         return <ChatScreen chat={r.chat} active={active} initial={r.filter} />
       case 'player':
-        return <Player item={r.item} list={r.list} at={r.at} active={active} />
+        return <Player item={r.item} list={r.list} at={r.at} noAsk={r.noAsk} active={active} />
       case 'photo':
         return <PhotoViewer item={r.item} list={r.list} active={active} />
     }

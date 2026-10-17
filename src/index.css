@@ -119,8 +119,10 @@ html:not(.anim) .spinner.center { animation-name: spin-center !important; }
 /* horizontal row */
 .row { margin-bottom: 36px; }
 .row-title { font-size: 32px; margin-bottom: 18px; }
-.row-track { display: flex; overflow-x: auto; padding: 10px 6px 16px; width: 1700px; }
+.row-window { width: 1720px; overflow: hidden; padding: 10px 0 16px; }
+.row-track { display: flex; padding: 0 10px; }
 .row-cell { flex: 0 0 400px; width: 400px; margin-right: 24px; }
+.row-count { font-weight: 400; color: var(--text-3); font-size: 26px; }
 
 /* keyboard */
 .keyboard { display: inline-block; padding: 18px; border-radius: 20px; background: var(--bg-1); margin-top: 20px; }
@@ -170,7 +172,10 @@ html:not(.anim) .spinner.center { animation-name: spin-center !important; }
 .sheet-backdrop { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, 0.6); z-index: 50; display: flex; align-items: center; justify-content: center; }
 .sheet { background: var(--bg-1); border-radius: 24px; padding: 48px 56px; min-width: 760px; max-width: 1300px; }
 .sheet h2 { font-size: 40px; margin-bottom: 30px; }
-.sheet-note { color: var(--text-2); }
+.sheet-note { color: var(--text-2); margin: -14px 0 24px; }
+.sheet-progress { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); overflow: hidden; margin-bottom: 30px; }
+.sheet-progress div { height: 100%; background: var(--accent); }
+.sheet-actions.column .btn { margin-bottom: 16px; }
 .sheet-actions { display: flex; }
 .sheet-actions.column { flex-direction: column; align-items: flex-start; }
 .sheet-poster { display: none; }
@@ -230,3 +235,10 @@ body.av-active .video { visibility: hidden; }
 .log-overlay .bad { color: #ff9a9a; }
 .log-overlay .ok { color: #b9f6ca; }
 .setup .input { margin-top: 10px; }
+.link-icon { background: #2b3a4a; border-radius: 18px; }
+.link-video, .link-stream { background: #1e5f8a; }
+.link-telegram { background: #2aabee; }
+.link-panel { display: flex; align-items: center; max-width: 1500px; }
+.qr-box.small { width: 400px; height: 400px; flex: 0 0 auto; border-radius: 20px; }
+.link-panel-main { margin-left: 50px; min-width: 0; }
+.link-url { font-size: 22px; color: var(--text-3); word-break: break-all; margin-bottom: 30px; }

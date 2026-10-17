@@ -37,6 +37,25 @@ owner's own account, and every failure mode has a recovery (below).
   functions whose hot loops use `let`/`const` (3–8× slower) → hot loops use `var`.
 - `npm run build:wgt`: unsigned .wgt (≈520 KB zipped, bundle 1.27 MB), api_hash only in config.json (checked), no mock in it.
 
+## Owner feedback round 1 (2026-10-17, app installed and running on the TV)
+1. **Continue watching row**: with more than two cards ◀ ▶ jumped between the first and the last. Could not be reproduced in either
+   browser with test data, so the row no longer relies on the focus library / browser scrolling: ◀ ▶ move exactly one card,
+   the track moves by itself (transform), a "3 / 6" counter. Also: the chat list stole the start focus from the row (fixed).
+   OK on a card → sheet *Resume from …* / *Start over* / *Remove from Continue watching*.
+2. **Clear cache** (thumbnails, small-file cache, lists reload, TV-player download) and **Clear Continue watching** in Settings.
+3. **Left menu**: every screen's menu had the same focus keys (`menu-home-…` on Home, chat screens, Archived), and screens below stay
+   mounted → Left could target a hidden screen's menu. Now unique per screen (`owner`), plus a safety net: Left on the leftmost
+   item that did not move focus opens the menu.
+4. **Links** tab per chat (messages.Search + InputMessagesFilterUrl; entities Url / TextUrl + link preview). Direct files → TV: AVPlay
+   streams the URL itself; desktop/MSE: size probed, read in ranges through FileSource (`lib/http.ts`); `.m3u8` → hls.js 1.7.3
+   (vendor script, the version TV-verified in DownloadRooz) with AVPlay fallback; `t.me/<name>/<id>` and `t.me/c/<id>/<msg>` → the
+   post's media in the app (contacts.resolveUsername / channels.getMessages); other links probed (video content-type → play),
+   else a QR panel to open it on the phone, with "Try to play it anyway". [TV?] cross-origin XHR / Range from the packaged app.
+5. **Subtitles**: candidates = files near the video + the chat searched by the movie's name; `.zip` packs (own reader, Persian file
+   preferred); `.ass`; choice + timing (±0.5 s steps) remembered per video; an exact name match loads by itself; 3 retries.
+Tests: unit 45, e2e **28/28** (new: row order + remove, left menu safety net, clear cache, 5 link kinds, zip subtitle + memory),
+Chromium 56 **6/6** (new: row order). Not yet seen on the TV.
+
 ## UNVERIFIED (needs the TV / real Telegram) — TV-TEST-CHECKLIST.md
 - **Everything against real Telegram**: connecting from the TV (wss://*.web.telegram.org), QR login, DC migration on login,
   dialogs/search/history mapping (`gram/map.ts`), upload.getFile on other DCs (exported authorization), FILE_REFERENCE refresh

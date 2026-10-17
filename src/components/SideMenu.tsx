@@ -18,25 +18,41 @@ const items: { section: Section; label: string; icon: ReactNode }[] = [
 // A rail on the start edge of every top-level screen; it widens to show labels while focused.
 // `content`: the screen's main item, the way out of the menu when there is no remembered item to return to
 // (e.g. focus started on the menu because the screen loaded slowly).
-export function SideMenu({ current, content }: { current: Section; content?: string }) {
-  const { ref, focusKey, hasFocusedChild } = useFocusable({ focusKey: `menu-${current}`, trackChildren: true, saveLastFocusedChild: false })
+// `owner`: the screen's own id. Screens below the top stay mounted, so every menu needs its own focus keys
+// (several screens used to share `menu-home-…`, and Left could land on a hidden screen's menu).
+export function SideMenu({ current, content, owner }: { current: Section; content?: string; owner: string }) {
+  const { ref, focusKey, hasFocusedChild } = useFocusable({ focusKey: `menu-${owner}`, trackChildren: true, saveLastFocusedChild: false })
   // Where the viewer came from, so Left/Right out of the menu returns to that exact item.
   const from = useRef('')
   useEffect(() => {
-    const onKey = () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onKey = (e: KeyboardEvent) => {
       const k = getCurrentFocusKey()
       const screen = ref.current && ref.current.closest('.screen')
-      if (k && !k.startsWith('menu-') && screen && !screen.hasAttribute('hidden')) from.current = k
+      if (!screen || screen.hasAttribute('hidden')) return
+      if (k && !k.startsWith('menu-')) from.current = k
+      // Safety net: Left on the leftmost item of the content must open the menu, even when the focus library finds
+      // nothing to its left (it measures layout, which inside scrolled lists is not always right on the TV).
+      if (e.keyCode !== 37 || !k || k.startsWith('menu-') || document.querySelector('.sheet-backdrop, .pmenu, .log-overlay')) return
+      const el = screen.querySelector('.focused') as HTMLElement | null
+      const left = el ? el.getBoundingClientRect().left : 9999
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (getCurrentFocusKey() === k && left < 440) setFocus(`menu-${owner}-${current}`)
+      }, 90)
     }
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [ref])
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [ref, owner, current])
   return (
     <FocusContext.Provider value={focusKey}>
       <nav ref={ref} className={`rail ${hasFocusedChild ? 'open' : ''}`}>
         <BrandMark />
         {items.map((it) => (
-          <MenuItem key={it.section} {...it} owner={current} from={from} content={content} active={it.section === current} badge={0} />
+          <MenuItem key={it.section} {...it} owner={owner} from={from} content={content} active={it.section === current} badge={0} />
         ))}
       </nav>
     </FocusContext.Provider>
@@ -49,7 +65,7 @@ function MenuItem({ section, label, icon, active, badge, owner, from, content }:
   icon: ReactNode
   active: boolean
   badge: number
-  owner: Section
+  owner: string
   from: MutableRefObject<string>
   content?: string
 }) {

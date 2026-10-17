@@ -13,8 +13,7 @@ import { useStack } from '../nav/stack'
 import { tg } from '../tg'
 import type { MediaItem } from '../tg/types'
 import { PlayerController, type Snapshot } from './controller'
-import { decodeSubtitleBytes } from './subtitles/decode'
-import { parseCues } from './subtitles/parse'
+import { loadSubtitleBytes, nameScore, subChoice } from './subtitles/load'
 
 const OSD_MS = 4000
 const SEEK_COMMIT_MS = 700
@@ -22,11 +21,11 @@ const NEXT_COUNTDOWN = 10
 
 type Menu = null | 'main' | 'audio' | 'subs' | 'extsubs'
 
-export function Player({ item, list, at, active }: { item: MediaItem; list?: MediaItem[]; at?: number; active: boolean }) {
+export function Player({ item, list, at, active, noAsk }: { item: MediaItem; list?: MediaItem[]; at?: number; active: boolean; noAsk?: boolean }) {
   const { back, replace } = useStack()
   const video = useRef<HTMLVideoElement>(null)
   const [ctl, setCtl] = useState<PlayerController | null>(null)
-  const [ask, setAsk] = useState(at !== undefined && at > 20)
+  const [ask, setAsk] = useState(!noAsk && at !== undefined && at > 20)
   const [osd, setOsd] = useState(true)
   const [menu, setMenu] = useState<Menu>(null)
   const [pending, setPending] = useState<number | null>(null)
@@ -55,6 +54,7 @@ export function Player({ item, list, at, active }: { item: MediaItem; list?: Med
     const off = onAppHidden(() => c.pause())
     return () => {
       off()
+      if ((window as unknown as { __player?: unknown }).__player === c) (window as unknown as { __player?: unknown }).__player = null
       c.destroy()
       pauseImages(false)
       setScreenSaver(true)
@@ -180,20 +180,49 @@ export function Player({ item, list, at, active }: { item: MediaItem; list?: Med
     return () => clearTimeout(t)
   }, [active, ask, s.status, menu])
 
-  const loadExternal = async (sub: MediaItem) => {
+  // A subtitle file from the chat (.srt/.ass/.vtt or a .zip of them). Retried a few times: the download goes
+  // through the same retrying Telegram reader as the video; a broken file just shows a message, video unaffected.
+  const loadExternal = async (sub: MediaItem, how: 'chosen' | 'remembered' | 'auto' = 'chosen', offset = 0) => {
     setMenu(null)
-    try {
-      const bytes = await tg.smallFile(sub.file, sub.size)
-      const d = decodeSubtitleBytes(bytes)
-      const cues = parseCues(d.text, { persian: /[؀-ۿ]/.test(d.text) })
-      log('subtitles', true, `${sub.name}: ${cues.length} lines (${d.encoding})`)
-      ctl?.setCues(cues.map((c) => ({ track: -2, start: c.start, end: c.end, text: c.text })))
-      toast(`Subtitles: ${title(sub.name)}`)
-    } catch (e) {
-      log('subtitles', false, e)
-      toast('Could not load those subtitles.')
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const bytes = await tg.smallFile(sub.file, sub.size)
+        const r = loadSubtitleBytes(sub.name, bytes, item.name)
+        log('subtitles', true, `${r.file}: ${r.cues.length} lines (${r.encoding})`)
+        if (!ctlRef.current) return
+        ctlRef.current.setCues(r.cues)
+        ctlRef.current.setSubOffset(offset)
+        subChoice.set(item.key, { sub, offset })
+        toast(how === 'chosen' ? `Subtitles: ${title(r.file)}` : `Subtitles from the chat: ${title(r.file)}  (▼ to change)`)
+        return
+      } catch (e) {
+        log('subtitles', false, `${sub.name} (try ${attempt}): ${(e as Error).message}`)
+        if (/zip|lines|subtitle/.test((e as Error).message)) break // the file itself is not usable: no point retrying
+        await new Promise((res) => setTimeout(res, 1500 * attempt))
+      }
     }
+    if (how === 'chosen') toast('Could not read those subtitles. Try another file.')
   }
+  const ctlRef = useRef<PlayerController | null>(null)
+  ctlRef.current = ctl
+  // Once playback runs: the subtitle chosen last time for this video, or one from the chat whose name matches the video.
+  const subsTried = useRef(false)
+  useEffect(() => {
+    if (subsTried.current || item.kind !== 'video' || s.status !== 'playing') return
+    subsTried.current = true
+    const saved = subChoice.get(item.key)
+    if (saved) {
+      void loadExternal(saved.sub, 'remembered', saved.offset)
+      return
+    }
+    tg.subtitles(item)
+      .then((list) => {
+        const best = list[0]
+        if (best && nameScore(item.name, best.name) >= 0.99 && ctlRef.current && ctlRef.current.snapshot().textId === null) void loadExternal(best, 'auto')
+      })
+      .catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.status])
   const openExternal = async () => {
     setMenu('extsubs')
     setExt(null)
@@ -303,10 +332,17 @@ export function Player({ item, list, at, active }: { item: MediaItem; list?: Med
             }}
             onText={(id) => {
               setMenu(null)
+              if (id === null) subChoice.clear(item.key)
               ctl.setText(id)
             }}
+            onOffset={(d) => {
+              const o = Math.round((s.subOffset + d) * 10) / 10
+              ctl.setSubOffset(o)
+              const c = subChoice.get(item.key)
+              if (c) subChoice.set(item.key, { ...c, offset: o })
+            }}
             onExternal={openExternal}
-            onExtPick={loadExternal}
+            onExtPick={(x) => void loadExternal(x)}
           />
         )}
       </div>
@@ -375,7 +411,8 @@ function ResumeAsk({ at, onResume, onRestart }: { at: number; onResume: () => vo
   )
 }
 
-function PlayerMenu({ menu, s, ext, onClose, onMenu, onAudio, onText, onExternal, onExtPick }: {
+function PlayerMenu({ menu, s, ext, onClose, onMenu, onAudio, onText, onExternal, onExtPick, onOffset }: {
+  onOffset: (delta: number) => void
   menu: Exclude<Menu, null>
   s: Snapshot
   ext: MediaItem[] | null
@@ -424,6 +461,12 @@ function PlayerMenu({ menu, s, ext, onClose, onMenu, onAudio, onText, onExternal
       { label: 'Off', on: s.textId === null, press: () => onText(null) },
       ...s.text.map((t) => ({ label: t.label + (t.supported ? '' : ' (image subtitles: not supported)'), on: t.id === s.textId, disabled: !t.supported, press: () => t.supported && onText(t.id) })),
       { label: 'Subtitle file from this chat…', on: s.textId === -2, press: onExternal },
+      ...(s.textId !== null
+        ? [
+            { label: `Show lines earlier (now ${s.subOffset > 0 ? '+' : ''}${s.subOffset.toFixed(1)} s)`, press: () => onOffset(-0.5) },
+            { label: `Show lines later (now ${s.subOffset > 0 ? '+' : ''}${s.subOffset.toFixed(1)} s)`, press: () => onOffset(0.5) },
+          ]
+        : []),
     ]
   else
     rows =
@@ -456,5 +499,5 @@ function MenuRow({ label, on, disabled, press, focusKey }: { label: string; on?:
 }
 
 const noSub = () => () => undefined
-const BLANK: Snapshot = { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '' }
+const BLANK: Snapshot = { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '', subOffset: 0 }
 const blankSnap = () => BLANK

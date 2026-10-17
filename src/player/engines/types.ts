@@ -1,7 +1,7 @@
 import type { TextCue } from '../../media/types'
 import type { SourceStatus } from '../../tg/fileSource'
 
-export type EngineKind = 'mse' | 'avplay' | 'native'
+export type EngineKind = 'mse' | 'avplay' | 'native' | 'hls'
 
 export type EngineErrorKind =
   | 'unsupported' // this engine cannot play this file at all (codec / container): try the next engine

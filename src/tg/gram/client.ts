@@ -14,16 +14,18 @@ import { log } from '../../lib/log'
 import { BoundedMap, storage } from '../../lib/storage'
 import type { Credentials, StartResult, TgClient } from '../api'
 import { TgError, toTgError } from '../errors'
-import type { Chat, ConnState, FileLoc, LoginStep, Me, MediaFilter, MediaItem, Page, PeerRef, QrLogin } from '../types'
+import type { Chat, ConnState, FileLoc, LinkItem, LoginStep, Me, MediaFilter, MediaItem, Page, PeerRef, QrLogin } from '../types'
 import { entities, inputLocation, inputPeer, mapDialogs, mapMessage, peerId, peerRefOf, chatTitle } from './map'
+import { baseName, nameScore } from '../../player/subtitles/load'
 import { TvSession } from './session'
+import { classify, normalizeUrl, parsePost } from '../links'
 import { TvWebSocket } from './socket'
 
 const SESSION_KEY = 'tg.session'
 const REQ_TIMEOUT = 20_000
 const CONNECT_TIMEOUT = 25_000
 const SMALL_CACHE = 300
-const SUB_EXT = /\.(srt|ass|ssa|vtt|sub)$/i
+const SUB_EXT = /\.(srt|ass|ssa|vtt|sub|zip)$/i
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
@@ -429,20 +431,77 @@ class GramClient implements TgClient {
     return { items, next: more ? JSON.stringify({ rate: nextRate, id: lastId, peer: lastPeer }) : undefined }
   }
 
+  async links(chat: Chat, cursor?: string): Promise<Page<LinkItem>> {
+    this.peers.set(chat.id, chat.peer)
+    const LIMIT = 40
+    const r = await this.call<Api.messages.TypeMessages>(
+      new Api.messages.Search({ peer: inputPeer(chat.peer, this.selfId), q: '', filter: new Api.InputMessagesFilterUrl(), minDate: 0, maxDate: 0, offsetId: cursor ? Number(cursor) : 0, addOffset: 0, limit: LIMIT, maxId: 0, minId: 0, hash: bigInt(0) }),
+    )
+    if (r instanceof Api.messages.MessagesNotModified) return { items: [] }
+    const items: LinkItem[] = []
+    let last = 0
+    for (const m of r.messages) {
+      last = m.id
+      if (!(m instanceof Api.Message)) continue
+      for (const l of messageLinks(m)) items.push({ ...l, key: `${chat.id}:${m.id}:${items.length}`, chatId: chat.id, chatTitle: chat.title, msgId: m.id, date: m.date, kind: classify(l.url) })
+    }
+    return { items, next: r.messages.length >= LIMIT ? String(last) : undefined }
+  }
+
+  async resolvePost(url: string): Promise<MediaItem | null> {
+    const p = parsePost(url)
+    if (!p) return null
+    let chatId: string
+    let peer: PeerRef | undefined
+    let title: string | undefined
+    if (p.username) {
+      const r = await this.call<Api.contacts.ResolvedPeer>(new Api.contacts.ResolveUsername({ username: p.username }))
+      const e = entities(r.users, r.chats)
+      chatId = peerId(r.peer)
+      peer = peerRefOf(chatId, e)
+      title = chatTitle(chatId, e, this.selfId).title
+    } else {
+      chatId = '-100' + p.channelId
+      peer = this.peerOf(chatId)
+    }
+    if (!peer) throw new TgError('gone', 'CHANNEL_PRIVATE: you are not a member of that private channel')
+    this.peers.set(chatId, peer)
+    const ids = [new Api.InputMessageID({ id: p.msgId })]
+    const r =
+      peer.type === 'channel'
+        ? await this.call<Api.messages.TypeMessages>(new Api.channels.GetMessages({ channel: new Api.InputChannel({ channelId: bigInt(peer.id), accessHash: bigInt(peer.accessHash) }), id: ids }))
+        : await this.call<Api.messages.TypeMessages>(new Api.messages.GetMessages({ id: ids }))
+    if (r instanceof Api.messages.MessagesNotModified) return null
+    const m = r.messages.find((x) => x.id === p.msgId)
+    return m ? mapMessage(m, chatId, title) : null
+  }
+
   async subtitles(item: MediaItem): Promise<MediaItem[]> {
     const peer = this.peerOf(item.chatId)
     if (!peer) return []
-    const r = await this.call<Api.messages.TypeMessages>(
-      new Api.messages.GetHistory({ peer: inputPeer(peer, this.selfId), offsetId: item.msgId + 40, offsetDate: 0, addOffset: 0, limit: 80, maxId: 0, minId: 0, hash: bigInt(0) }),
-    )
-    if (r instanceof Api.messages.MessagesNotModified) return []
+    const p = inputPeer(peer, this.selfId)
+    // 1. files posted around the video; 2. the chat searched for the movie's name (subtitles posted days later)
+    const words = baseName(item.name).split(' ').filter((w) => w.length > 1 && !/^\d{3,4}p$/.test(w)).slice(0, 3).join(' ')
+    const [near, named] = await Promise.all([
+      this.call<Api.messages.TypeMessages>(new Api.messages.GetHistory({ peer: p, offsetId: item.msgId + 40, offsetDate: 0, addOffset: 0, limit: 80, maxId: 0, minId: 0, hash: bigInt(0) })).catch(() => null),
+      words
+        ? this.call<Api.messages.TypeMessages>(new Api.messages.Search({ peer: p, q: words, filter: new Api.InputMessagesFilterDocument(), minDate: 0, maxDate: 0, offsetId: 0, addOffset: 0, limit: 40, maxId: 0, minId: 0, hash: bigInt(0) })).catch(() => null)
+        : Promise.resolve(null),
+    ])
     const out: MediaItem[] = []
-    for (const m of r.messages) {
-      const it = mapMessage(m, item.chatId)
-      if (it && SUB_EXT.test(it.name) && it.size < 5 * 1024 * 1024) out.push(it)
+    const seen = new Set<number>()
+    for (const r of [near, named]) {
+      if (!r || r instanceof Api.messages.MessagesNotModified) continue
+      for (const m of r.messages) {
+        const it = mapMessage(m, item.chatId)
+        if (it && SUB_EXT.test(it.name) && it.size < 8 * 1024 * 1024 && !seen.has(it.msgId)) {
+          seen.add(it.msgId)
+          out.push(it)
+        }
+      }
     }
-    // closest to the video first
-    return out.sort((a, b) => Math.abs(a.msgId - item.msgId) - Math.abs(b.msgId - item.msgId))
+    // best name match first, then the closest to the video
+    return out.sort((a, b) => nameScore(item.name, b.name) - nameScore(item.name, a.name) || Math.abs(a.msgId - item.msgId) - Math.abs(b.msgId - item.msgId))
   }
 
   // ---- files ----
@@ -553,6 +612,10 @@ class GramClient implements TgClient {
     return p
   }
 
+  clearCache() {
+    this.small.clear()
+  }
+
   kick() {
     const c = this.client as unknown as { _exportedSenderPromises?: Map<number, unknown> } | null
     const dcs = c?._exportedSenderPromises ? [...c._exportedSenderPromises.keys()] : []
@@ -563,4 +626,31 @@ class GramClient implements TgClient {
 
 export function createClient(): TgClient {
   return new GramClient()
+}
+
+/** Every link of a message: plain URLs in the text, hidden ("text") links, and the link preview. */
+function messageLinks(m: Api.Message): { url: string; title: string; site?: string }[] {
+  const text = m.message || ''
+  const out: { url: string; title: string; site?: string }[] = []
+  const seen = new Set<string>()
+  const wp = m.media instanceof Api.MessageMediaWebPage && m.media.webpage instanceof Api.WebPage ? m.media.webpage : null
+  const lineOf = (pos: number) => {
+    const start = text.lastIndexOf('\n', pos) + 1
+    const end = text.indexOf('\n', pos)
+    return text.slice(start, end < 0 ? undefined : end)
+  }
+  const add = (raw: string, near: string) => {
+    const url = normalizeUrl(raw)
+    if (seen.has(url)) return
+    seen.add(url)
+    const preview = wp && normalizeUrl(wp.url) === url ? wp : null
+    const label = (preview?.title || near.replace(raw, '').trim() || text.split('\n')[0] || url).slice(0, 120)
+    out.push({ url, title: label, site: preview?.siteName })
+  }
+  for (const e of m.entities ?? []) {
+    if (e instanceof Api.MessageEntityUrl) add(text.substr(e.offset, e.length), lineOf(e.offset))
+    else if (e instanceof Api.MessageEntityTextUrl) add(e.url, text.substr(e.offset, e.length))
+  }
+  if (wp) add(wp.url, wp.title || '')
+  return out
 }

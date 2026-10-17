@@ -22,7 +22,7 @@ export type Chat = {
 
 /** Where a file lives on Telegram. `ref` (file_reference) expires; `chatId`/`msgId` let the client fetch a fresh one. */
 export type FileLoc = {
-  kind: 'document' | 'photo' | 'peerPhoto'
+  kind: 'document' | 'photo' | 'peerPhoto' | 'url'
   id: string
   accessHash: string
   /** base64 file_reference */
@@ -65,6 +65,22 @@ export type MediaItem = {
   /** Audio files: performer / title tags. */
   performer?: string
   title?: string
+  /** a video from a link in a message (not a Telegram file): played over HTTP */
+  url?: string
+}
+
+/** A link found in a message. kind is a first guess from the address; the app checks it when opened. */
+export type LinkItem = {
+  key: string
+  chatId: string
+  chatTitle?: string
+  msgId: number
+  url: string
+  /** link preview title, or the text around the link */
+  title: string
+  site?: string
+  date: number
+  kind: 'video' | 'stream' | 'telegram' | 'page'
 }
 
 export type MediaFilter = 'video' | 'photo' | 'audio' | 'file'

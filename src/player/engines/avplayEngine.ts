@@ -38,7 +38,8 @@ export const avplayApi = (): AvPlay | null => {
 const BODY_CLASS = 'av-active'
 const MARGIN = 300 * 1024 * 1024
 
-export type FileMeta = { key: string; name: string; size: number }
+/** url: a video link: AVPlay streams it itself (no download). */
+export type FileMeta = { key: string; name: string; size: number; url?: string }
 
 export class AvplayEngine implements Engine {
   readonly kind = 'avplay' as const
@@ -57,7 +58,7 @@ export class AvplayEngine implements Engine {
   private timer: ReturnType<typeof setInterval> | null = null
 
   constructor(
-    private readonly source: FileSource,
+    private readonly source: FileSource | null,
     private readonly meta: FileMeta,
     private readonly ev: EngineEvents,
   ) {
@@ -77,6 +78,11 @@ export class AvplayEngine implements Engine {
   }
 
   private async run(opts: LoadOptions) {
+    if (this.meta.url) {
+      log('avplay', true, 'streaming the link directly')
+      this.open(this.meta.url, opts)
+      return
+    }
     const ext = (/\.([0-9a-z]{2,4})$/i.exec(this.meta.name)?.[1] ?? 'bin').toLowerCase()
     const name = downloadName(this.meta.key, ext)
     let uri = await existing(name, this.meta.size)
@@ -91,15 +97,15 @@ export class AvplayEngine implements Engine {
     if (free < this.meta.size + MARGIN) throw new Error(`not enough space on the TV: needs ${mb(this.meta.size + MARGIN)}, free ${mb(free)}`)
     await cleanDownloads()
     this.writer = await createWriter(name)
-    this.source.setAhead(16)
+    this.source!.setAhead(16)
     log('avplay', true, `downloading ${mb(this.meta.size)} for the TV player`)
     for (let off = 0; off < this.meta.size && !this.dead; off += CHUNK) {
-      this.source.setHead(off)
-      const b = await this.source.read(off, CHUNK)
+      this.source!.setHead(off)
+      const b = await this.source!.read(off, CHUNK)
       if (this.dead) break
       await this.writer.write(b)
       this.got = off + b.length
-      this.ev.onSource?.({ ...this.source.status(), inflight: this.source.status().inflight })
+      this.ev.onSource?.(this.source!.status())
     }
     if (this.dead) throw new Error('cancelled')
     const uri = await this.writer.close()

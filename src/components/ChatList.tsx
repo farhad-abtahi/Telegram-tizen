@@ -23,7 +23,7 @@ export function useDialogs(archived = false) {
 }
 
 // The chat list, windowed (only rows near the focus exist in the DOM).
-export function ChatList({ onOpen, focusKey, archived = false, extra }: { onOpen: (c: Chat) => void; focusKey: string; archived?: boolean; extra?: { label: string; onPress: () => void } }) {
+export function ChatList({ onOpen, focusKey, archived = false, extra, autoFocus = true }: { onOpen: (c: Chat) => void; focusKey: string; archived?: boolean; extra?: { label: string; onPress: () => void }; autoFocus?: boolean }) {
   const q = useDialogs(archived)
   const { ref, focusKey: key } = useFocusable({ focusKey, saveLastFocusedChild: true })
   const chats = (q.data?.pages ?? []).reduce<Chat[]>((a, p) => a.concat(p.items), [])
@@ -39,12 +39,12 @@ export function ChatList({ onOpen, focusKey, archived = false, extra }: { onOpen
   )
   const loaded = chats.length > 0
   useEffect(() => {
-    if (!loaded) return
+    if (!loaded || !autoFocus) return
     const t = setTimeout(() => {
       if (!(ref.current as HTMLElement | null)?.querySelector('.chat-row.focused')) setFocus(`${focusKey}-0`)
     }, 50)
     return () => clearTimeout(t)
-  }, [loaded, focusKey, ref])
+  }, [loaded, focusKey, ref, autoFocus])
   const from = Math.max(0, at - BEHIND)
   const to = Math.min(chats.length, at + AHEAD)
   return (

@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { mockTelegram } from './scripts/mock-server.mjs'
@@ -45,11 +46,29 @@ function fastAes(): Plugin {
   }
 }
 
+// hls.js (for .m3u8 links) ships as its own classic script, loaded on first use: ./vendor/hls.min.js
+function hlsVendor(): Plugin {
+  const file = fileURLToPath(new URL('./node_modules/hls.js/dist/hls.min.js', import.meta.url))
+  const serve = (server: { middlewares: { use: (p: string, f: (req: unknown, res: { setHeader: (k: string, v: string) => void; end: (b: Buffer) => void }) => void) => void } }) =>
+    void server.middlewares.use('/vendor/hls.min.js', (_req, res) => {
+      res.setHeader('Content-Type', 'text/javascript')
+      res.end(fs.readFileSync(file))
+    })
+  return {
+    name: 'hls-vendor',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'vendor/hls.min.js', source: fs.readFileSync(file) })
+    },
+    configureServer: serve,
+    configurePreviewServer: serve,
+  }
+}
+
 const shim = (name: string) => fileURLToPath(new URL(`./src/tg/gram/shims/${name}.ts`, import.meta.url))
 const MOCK = !!process.env.VITE_MOCK
 
 export default defineConfig({
-  plugins: [fastAes(), classicScript(), mockAssets()],
+  plugins: [fastAes(), classicScript(), hlsVendor(), mockAssets()],
   define: {
     // GramJS (CommonJS for Node) reads these; the browser has neither.
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),

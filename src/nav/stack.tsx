@@ -10,7 +10,7 @@ export type Route =
   | { name: 'archived' }
   | { name: 'chat'; chat: Chat; filter?: MediaFilter }
   /** list = the items the viewer came from (Next / Previous video); at = resume position (seconds) */
-  | { name: 'player'; item: MediaItem; list?: MediaItem[]; at?: number }
+  | { name: 'player'; item: MediaItem; list?: MediaItem[]; at?: number; noAsk?: boolean }
   | { name: 'photo'; item: MediaItem; list?: MediaItem[] }
 
 // Destinations of the side menu. Each one sits directly on top of home.
@@ -73,6 +73,8 @@ export function StackProvider({ root, render, onRootBack, savedChat }: { root: R
   }, [setRoutes])
   const replace = useCallback((r: Route) => setRoutes((s) => [...s.slice(0, -1), r]), [setRoutes])
   const back = useCallback(() => {
+    // after Back, opening something again right away is a new choice, not a double press
+    lastPush.current = { at: 0, name: '' }
     if (depth.current > 1) setRoutes((s) => (s.length > 1 ? s.slice(0, -1) : s))
     else rootBack.current()
   }, [setRoutes])
@@ -103,7 +105,7 @@ export function StackProvider({ root, render, onRootBack, savedChat }: { root: R
   }, [back])
 
   // Test hook (mock / dev builds only): lets the headless tests jump between screens.
-  if (import.meta.env.DEV || import.meta.env.VITE_MOCK) (window as unknown as { __nav?: unknown }).__nav = { push, replace, back, navigate, depth: () => depth.current, top: () => routes[routes.length - 1].name }
+  if (import.meta.env.DEV || import.meta.env.VITE_MOCK) (window as unknown as { __nav?: unknown }).__nav = { push, replace, back, navigate, depth: () => depth.current, top: () => routes[routes.length - 1].name, routes: () => routes.map((r) => r.name).join(' > ') }
 
   const top = routes[routes.length - 1]!
   const value = useMemo(() => ({ route: top, depth: routes.length, push, replace, back, navigate }), [top, routes.length, push, replace, back, navigate])

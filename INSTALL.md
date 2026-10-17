@@ -87,8 +87,14 @@ No phone camera? Choose **Log in with phone number** on the TV: number → the c
 | ⏭ ⏮ | player | next / previous video of the chat (posting order: episode 5 → 6) |
 | **Red** | everywhere | the log (take a photo of it when something goes wrong) |
 
+Home: **Continue watching** at the top — OK on a card: *Resume*, *Start over* or *Remove from Continue watching*.
+In a chat: tabs **Videos · Links · Photos · Music · Files**. *Links* lists the links posted in the chat: video files and `.m3u8`
+streams play on the TV, links to Telegram posts open that post's video, web pages show a QR code to open them on your phone.
+Subtitles: ▼ in the player → Subtitles → *Subtitle file from this chat…* (`.srt`, `.ass`, `.vtt` or a `.zip` of them). Your choice
+and its timing (*Show lines earlier / later*) are remembered for that video; a file whose name matches the video is loaded by itself.
+
 Settings: preferred audio language (Original / Persian / English), player (Automatic / Stream / TV player), download connections,
-subtitle size, log out, and **Diagnostics** (what this TV can play).
+subtitle size, **Clear cache**, **Clear Continue watching**, log out, and **Diagnostics** (what this TV can play).
 
 ## Updating (when Claude says so)
 

@@ -14,6 +14,12 @@ let paused = false
 
 const keyOf = (l: FileLoc) => `${l.kind}:${l.id}:${l.size ?? ''}:${l.big ? 1 : 0}`
 
+/** Settings → Clear cache: drop every cached thumbnail (they download again when shown). */
+export function clearImages() {
+  cache.forEach((url) => URL.revokeObjectURL(url))
+  cache.clear()
+}
+
 /** While a video plays, thumbnails wait (bandwidth goes to the video). */
 export function pauseImages(p: boolean) {
   paused = p

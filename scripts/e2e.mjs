@@ -15,7 +15,7 @@ const T = createRunner(only, async () => {
   await calm().catch(() => undefined)
   const log = await page.evaluate(() => (window.__log ? window.__log() : []))
   console.log('        log: ' + log.slice(-12).join('\n             '))
-  console.log('        player: ' + JSON.stringify(await A.player()) + ' top: ' + (await A.top()))
+  console.log('        player: ' + JSON.stringify(await A.player()) + ' routes: ' + (await page.evaluate(() => window.__nav.routes())) + ' videos: ' + (await page.evaluate(() => document.querySelectorAll('video').length)) + ' uptime: ' + (await page.evaluate(() => Math.round(performance.now() / 1000))) + 's')
   if ((await A.top()) === 'player') await leavePlayer().catch(() => undefined)
 })
 
@@ -274,6 +274,155 @@ await T.test('global search finds episodes', async () => {
   // e, p, i via the on-screen keys: type with clicks on key labels
   await tapKeys(['e', 'p', 'i'])
   await waitFor(() => page.evaluate(() => document.querySelectorAll('.mcard').length >= 6), { what: 'results' })
+})
+
+
+// ---- owner feedback round 1 ----
+async function focusedIn(sel) {
+  return page.evaluate((q) => {
+    var el = document.querySelector('.screen:not([hidden]) ' + q + '.focused')
+    var name = el && el.querySelector('.mcard-name')
+    return name ? name.textContent : el ? el.textContent : ''
+  }, sel)
+}
+
+await T.test('Continue watching: Left/Right reach every card, OK -> Resume / Start over / Remove', async () => {
+  await page.evaluate(() => window.__tg.dialogs().then(function (d) {
+    var c = d.items.filter(function (x) { return x.title === 'Big channel' })[0]
+    return window.__tg.media(c, 'video').then(function (p) {
+      var list = p.items.slice(0, 6).map(function (it, i) { return [it.key, { item: it, time: 25 + i, duration: 120, at: Date.now() - i * 1000 }] })
+      localStorage.setItem('tv.resume', JSON.stringify(list.reverse()))
+    })
+  }))
+  await open('')
+  await waitFor(async () => /Episode 70/.test(await focusedIn('.mcard')), { what: 'first Continue card focused at start' })
+  const seen = []
+  for (let i = 0; i < 6; i++) {
+    seen.push(await focusedIn('.mcard'))
+    await A.key(KEY.Right, 1, 200)
+  }
+  if (seen.join(',') !== 'Episode 70,Episode 69,Episode 68,Episode 67,Episode 66,Episode 65') throw new Error('order: ' + seen.join(','))
+  await A.key(KEY.Left, 2, 200)
+  if (!/Episode 67/.test(await focusedIn('.mcard'))) throw new Error('left went to ' + (await focusedIn('.mcard')))
+  await A.key(KEY.Enter)
+  await waitFor(() => page.evaluate(() => /Remove from Continue watching/.test(document.body.innerText)), { what: 'action sheet' })
+  await A.key(KEY.Down, 2, 200)
+  await A.key(KEY.Enter)
+  await waitFor(() => page.evaluate(() => document.querySelectorAll('.row .mcard').length === 5), { what: 'card removed' })
+  await waitFor(async () => !!(await focusedIn('.mcard')), { what: 'focus back on the row' })
+  // Resume from the sheet goes straight to the position (no second question)
+  await A.key(KEY.Enter)
+  await waitFor(() => page.evaluate(() => /Resume from/.test(document.body.innerText)), { what: 'action sheet again' })
+  await A.key(KEY.Enter)
+  const p = await playingPast(24)
+  if (p.time > 40) throw new Error('resumed at ' + p.time)
+  await leavePlayer()
+})
+
+await T.test('Left from the first column of a scrolled grid opens the side menu', async () => {
+  await page.evaluate(() => window.__tg.dialogs().then(function (d) {
+    window.__nav.push({ name: 'chat', chat: d.items.filter(function (x) { return x.title === 'Big channel' })[0] })
+  }))
+  await waitFor(async () => !!(await focusedIn('.mcard')), { what: 'grid' })
+  await A.key(KEY.Down, 4, 250)
+  await A.key(KEY.Left)
+  await waitFor(() => page.evaluate(() => !!document.querySelector('.screen:not([hidden]) .rail.open')), { what: 'rail open' })
+  await A.key(KEY.Right)
+  await waitFor(async () => !!(await focusedIn('.mcard')), { what: 'back in the grid' })
+})
+
+await T.test('Settings: Clear cache and Clear Continue watching', async () => {
+  await page.evaluate(() => window.__nav.navigate('settings'))
+  await waitFor(() => page.evaluate(() => /Clear cache/.test(document.body.innerText)), { what: 'settings' })
+  await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('.btn'), function (b) { return b.textContent === 'Clear cache' })[0].click())
+  await waitFor(() => page.evaluate(() => /Cache cleared/.test(document.body.innerText)), { what: 'cache cleared toast' })
+  await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('.btn'), function (b) { return b.textContent === 'Clear Continue watching' })[0].click())
+  await waitFor(() => page.evaluate(() => /Empty it/.test(document.body.innerText)), { what: 'confirm' })
+  await A.key(KEY.Down)
+  await A.key(KEY.Right)
+  await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('.btn'), function (b) { return b.textContent === 'Empty it' })[0].click())
+  await waitFor(() => page.evaluate(() => JSON.parse(localStorage.getItem('tv.resume') || '[]').length === 0), { what: 'row emptied' })
+  await page.evaluate(() => window.__nav.navigate('home'))
+})
+
+async function openLinks() {
+  await page.evaluate(() => window.__tg.dialogs().then(function (d) {
+    window.__nav.push({ name: 'chat', chat: d.items.filter(function (x) { return x.title === 'Movies HD' })[0], filter: 'links' })
+  }))
+  await waitFor(() => page.evaluate(() => document.querySelectorAll('.screen:not([hidden]) .link-row').length === 5), { what: 'links' })
+}
+async function pressLink(re) {
+  await page.evaluate(() => (window.__player = null))
+  await page.evaluate((src) => {
+    var r = new RegExp(src)
+    Array.prototype.filter.call(document.querySelectorAll('.screen:not([hidden]) .link-row'), function (x) { return r.test(x.textContent) })[0].click()
+  }, re)
+}
+
+await T.test('links: a direct .mp4 link streams (size probed, read in ranges)', async () => {
+  await openLinks()
+  await pressLink('Direct download')
+  const p = await playingPast(1.5)
+  if (p.engine !== 'mse') throw new Error(p.engine)
+  await page.evaluate(() => window.__player.seek(80))
+  await playingPast(81)
+  await leavePlayer()
+})
+
+await T.test('links: an .m3u8 stream plays through hls.js', async () => {
+  await pressLink('Watch online')
+  const p = await playingPast(1.5)
+  if (p.engine !== 'hls') throw new Error(p.engine)
+  await leavePlayer()
+})
+
+await T.test('links: a link without extension is probed and plays', async () => {
+  await pressLink('Online player link')
+  await playingPast(1.5)
+  await leavePlayer()
+})
+
+await T.test('links: a t.me post link opens that post\'s video in the app', async () => {
+  await pressLink('Clip in our channel')
+  await waitFor(() => page.evaluate(() => /Clip\.mkv|Clip$/.test((document.querySelector('.osd-title') || {}).textContent || '') || /Clip/.test(document.body.innerText)), { what: 'clip' })
+  await playingPast(1)
+  await leavePlayer()
+})
+
+await T.test('links: a web page shows a QR code to open it on the phone', async () => {
+  await pressLink('Movie website')
+  await waitFor(() => page.evaluate(() => !!document.querySelector('.link-panel .qr')), { what: 'QR panel', timeout: 20000 })
+  await A.key(KEY.Back)
+  await waitFor(() => page.evaluate(() => !document.querySelector('.link-panel')), { what: 'panel closed' })
+  await A.key(KEY.Back)
+})
+
+await T.test('subtitles: a .zip from the chat (Windows-1256) -> lines; choice + timing remembered', async () => {
+  await play('Saved Messages', 'Dual Audio')
+  await playingPast(0.5)
+  await A.key(KEY.Down)
+  await A.key(KEY.Down) // Subtitles
+  await A.key(KEY.Enter)
+  await waitFor(() => page.evaluate(() => /Subtitle file from this chat/.test(document.body.innerText)), { what: 'subs menu' })
+  await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('.pmenu-row'), function (x) { return /from this chat/.test(x.textContent) })[0].click())
+  await waitFor(() => page.evaluate(() => /Persian/.test((document.querySelector('.pmenu') || {}).textContent || '')), { what: 'zip listed' })
+  await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('.pmenu-row'), function (x) { return /Persian/.test(x.textContent) })[0].click())
+  await page.evaluate(() => window.__player.seek(1.5))
+  await waitFor(async () => /سلام از فا.ل ز.پ/.test((await A.player()).cue), { what: 'zip subtitle line', timeout: 20000 })
+  // timing: later by 0.5 s
+  await A.key(KEY.Down)
+  await A.key(KEY.Down)
+  await A.key(KEY.Enter)
+  await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('.pmenu-row'), function (x) { return /lines later/.test(x.textContent) })[0].click())
+  await waitFor(() => page.evaluate(() => /now \+0\.5 s/.test(document.body.innerText)), { what: 'offset shown' })
+  await A.key(KEY.Back)
+  await A.key(KEY.Back)
+  await leavePlayer()
+  await play('Saved Messages', 'Dual Audio')
+  await page.evaluate(() => window.__player.seek(1.5))
+  await waitFor(async () => /سلام از فا.ل ز.پ/.test((await A.player()).cue), { what: 'remembered subtitle loaded by itself', timeout: 25000 })
+  await waitFor(() => page.evaluate(() => window.__player.snapshot().subOffset === 0.5), { what: 'remembered timing' })
+  await leavePlayer()
 })
 
 await T.test('phone login with code and two-step password', async () => {

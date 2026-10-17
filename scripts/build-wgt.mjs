@@ -50,7 +50,7 @@ for (const f of walk(STAGE)) {
   if (cfg && body.includes(cfg.apiHash)) die(`your api_hash was found inside ${path.relative(STAGE, f)}; refusing to package`)
   if (/\.js$/.test(f) && body.includes('MOCK-')) die('the fake Telegram ended up in the TV build; refusing to package')
 }
-for (const need of ['index.html', 'config.xml', 'icon.png']) if (!fs.existsSync(path.join(STAGE, need))) die('missing in the package: ' + need)
+for (const need of ['index.html', 'config.xml', 'icon.png', 'vendor/hls.min.js']) if (!fs.existsSync(path.join(STAGE, need))) die('missing in the package: ' + need)
 const html = fs.readFileSync(path.join(STAGE, 'index.html'), 'utf8')
 if (/type="module"/.test(html)) die('index.html still has a module script (Tizen 4 / file:// would not run it)')
 

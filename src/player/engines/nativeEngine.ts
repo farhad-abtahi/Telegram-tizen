@@ -20,16 +20,18 @@ export function nativeCanPlay(mime: string): boolean {
 export class NativeEngine implements Engine {
   readonly kind = 'native' as const
   private dead = false
-  private url = ''
+  private blobUrl = ''
   private got = 0
   private ready = false
   private readonly on: Record<string, () => void>
 
   constructor(
     private readonly video: HTMLVideoElement,
-    private readonly source: FileSource,
+    private readonly source: FileSource | null,
     private readonly mime: string,
     private readonly ev: EngineEvents,
+    /** a video link: the element plays it straight from the server */
+    private readonly url?: string,
   ) {
     this.on = {
       playing: () => !this.dead && this.ev.onPlaying(),
@@ -50,18 +52,22 @@ export class NativeEngine implements Engine {
   }
 
   private async run(opts: LoadOptions) {
-    const parts: Uint8Array[] = []
-    this.source.setAhead(12)
-    for (let off = 0; off < this.source.size && !this.dead; off += CHUNK) {
-      this.source.setHead(off)
-      const b = await this.source.read(off, CHUNK)
-      parts.push(b.slice())
-      this.got = off + b.length
-      this.ev.onSource?.(this.source.status())
+    let src = this.url ?? ''
+    const s = this.source
+    if (!src && s) {
+      const parts: Uint8Array[] = []
+      s.setAhead(12)
+      for (let off = 0; off < s.size && !this.dead; off += CHUNK) {
+        s.setHead(off)
+        const b = await s.read(off, CHUNK)
+        parts.push(b.slice())
+        this.got = off + b.length
+        this.ev.onSource?.(s.status())
+      }
+      if (this.dead) return
+      this.blobUrl = src = URL.createObjectURL(new Blob(parts as BlobPart[], { type: this.mime || 'video/mp4' }))
+      log('native', true, `${Math.round(this.got / 1024)} KB in memory`)
     }
-    if (this.dead) return
-    this.url = URL.createObjectURL(new Blob(parts as BlobPart[], { type: this.mime || 'video/mp4' }))
-    log('native', true, `${Math.round(this.got / 1024)} KB in memory`)
     const v = this.video
     const started = () => {
       v.removeEventListener('loadedmetadata', started)
@@ -73,7 +79,7 @@ export class NativeEngine implements Engine {
       else this.ev.onPaused()
     }
     v.addEventListener('loadedmetadata', started)
-    v.src = this.url
+    v.src = src
   }
 
   play() {
@@ -109,10 +115,10 @@ export class NativeEngine implements Engine {
     return []
   }
   info(): EngineInfo {
-    return { width: this.video.videoWidth, height: this.video.videoHeight, downloaded: this.got, total: this.source.size }
+    return { width: this.video.videoWidth, height: this.video.videoHeight, downloaded: this.got, total: this.source ? this.source.size : 0 }
   }
   progress() {
-    return this.ready ? 1 : this.source.size ? this.got / this.source.size : 0
+    return this.ready ? 1 : this.source && this.source.size ? this.got / this.source.size : 0
   }
   destroy() {
     if (this.dead) return
@@ -125,6 +131,6 @@ export class NativeEngine implements Engine {
     } catch {
       /* ignore */
     }
-    if (this.url) URL.revokeObjectURL(this.url)
+    if (this.blobUrl) URL.revokeObjectURL(this.blobUrl)
   }
 }

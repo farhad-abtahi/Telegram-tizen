@@ -1,5 +1,5 @@
 import { FocusContext, useFocusable } from '@noriginmedia/norigin-spatial-navigation'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button } from '../components/Button'
 import { Screen } from '../components/Screen'
@@ -7,6 +7,8 @@ import { Sheet } from '../components/Sheet'
 import { SideMenu } from '../components/SideMenu'
 import { toast } from '../components/Toast'
 import { size } from '../lib/format'
+import { clearImages } from '../lib/images'
+import { resume } from '../lib/resume'
 import { reveal } from '../lib/scroll'
 import { settings, type Settings as S } from '../lib/settings'
 import { cleanDownloads, freeBytes, fsAvailable } from '../lib/tizenfs'
@@ -41,6 +43,8 @@ export function Settings({ active }: { active: boolean }) {
   const s = useSyncExternalStore(settings.subscribe, settings.get)
   const me = useQuery({ queryKey: ['me'], queryFn: () => tg.me(), staleTime: 600_000 })
   const [confirm, setConfirm] = useState(false)
+  const [confirmCont, setConfirmCont] = useState(false)
+  const qc = useQueryClient()
   const [free, setFree] = useState<number | null>(null)
   useEffect(() => {
     void freeBytes().then(setFree)
@@ -57,7 +61,7 @@ export function Settings({ active }: { active: boolean }) {
   }).join('   ')
   return (
     <Screen id="settings" active={active} initialFocus="set-audioLang">
-      <SideMenu current="settings" content="set-audioLang" />
+      <SideMenu owner="settings" current="settings" content="set-audioLang" />
       <FocusContext.Provider value={focusKey}>
         <div ref={ref} className="content scroll-page settings">
           <header className="page-head">
@@ -76,11 +80,16 @@ export function Settings({ active }: { active: boolean }) {
           <div className="actions">
             <Button
               onPress={() => {
-                void cleanDownloads().then(() => toast('Downloads removed from the TV.'))
+                clearImages()
+                tg.clearCache()
+                // lists and grids load again from Telegram
+                void qc.resetQueries()
+                void cleanDownloads().then(() => toast('Cache cleared: thumbnails, lists and the TV-player download.'))
               }}
             >
-              Delete TV downloads
+              Clear cache
             </Button>
+            <Button onPress={() => setConfirmCont(true)}>Clear Continue watching</Button>
             <Button onPress={() => setConfirm(true)}>Log out</Button>
           </div>
           <h2 className="section">Diagnostics</h2>
@@ -95,6 +104,18 @@ export function Settings({ active }: { active: boolean }) {
           </pre>
         </div>
       </FocusContext.Provider>
+      {confirmCont && (
+        <Sheet
+          id="clear-cont"
+          title="Empty the Continue watching row?"
+          note="Positions in the videos are forgotten too."
+          actions={[
+            { label: 'Cancel', onPress: () => undefined },
+            { label: 'Empty it', onPress: () => (resume.clear(), toast('Continue watching is empty.')) },
+          ]}
+          onClose={() => setConfirmCont(false)}
+        />
+      )}
       {confirm && (
         <Sheet
           id="logout"

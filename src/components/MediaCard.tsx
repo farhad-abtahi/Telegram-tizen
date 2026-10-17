@@ -9,17 +9,20 @@ import type { MediaItem } from '../tg/types'
 const ICON: Record<string, string> = { audio: '♪', file: '📄' }
 
 // One media tile. Memoised: grids re-render often while pages load, tiles must not.
-export const MediaCard = memo(function MediaCard({ item, index, onOpen, onFocusEl, focusKey }: {
+export const MediaCard = memo(function MediaCard({ item, index, onOpen, onFocusEl, focusKey, onArrow }: {
   item: MediaItem
   index: number
   onOpen: (item: MediaItem, index: number) => void
   onFocusEl?: (el: HTMLElement, index: number) => void
   focusKey?: string
+  /** return false to stop the library's own move (rows move one card at a time themselves) */
+  onArrow?: (direction: string, index: number) => boolean
 }) {
   const { ref, focused } = useFocusable({
     focusKey,
     onEnterPress: () => onOpen(item, index),
     onFocus: () => onFocusEl?.(ref.current as HTMLElement, index),
+    onArrowPress: onArrow ? (d: string) => onArrow(d, index) : undefined,
   })
   const url = useImage(item.thumb)
   const blur = useMemo(() => (item.stripped ? strippedToJpeg(item.stripped) : ''), [item.stripped])

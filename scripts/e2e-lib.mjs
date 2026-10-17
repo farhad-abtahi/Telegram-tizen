@@ -42,10 +42,16 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // Minimal test runner: sequential, prints PASS/FAIL, exits non-zero on any failure.
 export function createRunner(only, onFail) {
   const results = []
+  let started = !process.env.FROM
   return {
     results,
     async test(name, fn) {
       if (only && !name.toLowerCase().includes(only.toLowerCase())) return
+      // FROM=<text>: skip the tests before the first one whose name contains it (the first test, login, always runs)
+      if (process.env.FROM && results.length > 0 && !started) {
+        if (!name.toLowerCase().includes(process.env.FROM.toLowerCase())) return
+      }
+      started = true
       const t0 = Date.now()
       try {
         await fn()

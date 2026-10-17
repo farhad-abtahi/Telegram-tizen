@@ -16,6 +16,9 @@ import { MseEngine, mseSupported } from './engines/mseEngine'
 import { NATIVE_MAX_BYTES, NativeEngine } from './engines/nativeEngine'
 import type { Engine, EngineError, EngineKind, Track } from './engines/types'
 import { fsAvailable } from '../lib/tizenfs'
+import { httpFetcher, probe } from '../lib/http'
+import { isStream } from '../tg/links'
+import { HlsEngine } from './engines/hlsEngine'
 
 export type Status = 'loading' | 'downloading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'
 
@@ -39,6 +42,7 @@ export type Snapshot = {
   width: number
   height: number
   codecs: string
+  subOffset: number
 }
 
 export type ControllerDeps = {
@@ -67,8 +71,17 @@ export function containerOf(item: Pick<MediaItem, 'mime' | 'name'>): 'mp4' | 'mk
 }
 
 /** Engines to try, best first. */
-export function plan(item: Pick<MediaItem, 'mime' | 'name' | 'size' | 'kind'>, env: { mse: boolean; avplay: boolean; preferred: 'auto' | EngineKind }): EngineKind[] {
+export function plan(item: Pick<MediaItem, 'mime' | 'name' | 'size' | 'kind' | 'url'>, env: { mse: boolean; avplay: boolean; preferred: 'auto' | EngineKind }): EngineKind[] {
   const out: EngineKind[] = []
+  if (item.url) {
+    // links: .m3u8 -> hls.js (TV-verified for HLS), AVPlay as the fallback; files -> AVPlay streams any container and
+    // codec straight from the server; then our own streaming (needs Range support) and the plain <video> element
+    if (isStream(item.url)) return env.mse ? (env.avplay ? ['hls', 'avplay'] : ['hls']) : env.avplay ? ['avplay'] : []
+    if (env.avplay) out.push('avplay')
+    if (env.mse) out.push('mse')
+    out.push('native')
+    return out
+  }
   const c = containerOf(item)
   const small = item.size <= NATIVE_MAX_BYTES
   if (item.kind === 'audio') {
@@ -109,6 +122,7 @@ export class PlayerController {
   private audioId: number | undefined
   private dead = false
   private allowSilent = false
+  private probeGen = 0
 
   constructor(private readonly d: ControllerDeps) {}
 
@@ -123,8 +137,9 @@ export class PlayerController {
   open(item: MediaItem, startAt: number) {
     this.item = item
     this.source?.destroy()
-    this.source = new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
-    this.engines = plan(item, { mse: mseSupported(), avplay: !!avplayApi() && fsAvailable(), preferred: this.d.preferred() })
+    // links get their reader only when our own streaming engine needs it (after a size probe, see start())
+    this.source = item.url ? null : new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
+    this.engines = plan(item, { mse: mseSupported(), avplay: !!avplayApi() && (!!item.url || fsAvailable()), preferred: this.d.preferred() })
     this.engineIdx = 0
     this.reloads = []
     this.cues = []
@@ -147,7 +162,7 @@ export class PlayerController {
     if (this.source?.failure && this.source.failure.kind !== 'gone' && this.source.failure.kind !== 'auth') {
       // the old source gave up on something passing (e.g. a reference that kept expiring): start a fresh one
       this.source.destroy()
-      this.source = new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
+      this.source = item.url ? null : new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
     }
     this.lastBytesAt = Date.now()
     this.lastBytes = this.source?.fetched ?? 0
@@ -171,14 +186,31 @@ export class PlayerController {
       onCue: (c: TextCue) => this.addCue(c),
       onSource: (st: SourceStatus) => this.guard(eng, () => this.set({ net: st })),
     }
+    if (kind === 'mse' && item.url && !this.source) {
+      // a link: ask the server for its size first (our streaming reads it in ranges)
+      const gen = ++this.probeGen
+      this.set({ status: 'loading', engine: kind, error: '' })
+      probe(item.url).then(
+        (p) => {
+          if (this.dead || gen !== this.probeGen || this.item !== item) return
+          if (!p.ok || !p.size) return this.failed({ kind: p.status === 404 || p.status === 403 ? 'source' : 'unsupported', detail: `link: HTTP ${p.status}, size ${p.size || 'unknown'}` })
+          this.source = new FileSource(item.file, p.size, httpFetcher, { ahead: 8, parallel: 2 })
+          this.start(at)
+        },
+        (e: Error) => !this.dead && gen === this.probeGen && this.failed({ kind: 'unsupported', detail: 'link: ' + e.message }),
+      )
+      return
+    }
     let eng: Engine
     try {
       eng =
         kind === 'mse'
           ? new MseEngine(this.d.video, this.source!, ev)
-          : kind === 'avplay'
-            ? new AvplayEngine(this.source!, { key: item.key, name: item.name, size: item.size }, ev)
-            : new NativeEngine(this.d.video, this.source!, item.mime, ev)
+          : kind === 'hls'
+            ? new HlsEngine(this.d.video, item.url ?? '', ev)
+            : kind === 'avplay'
+              ? new AvplayEngine(this.source, { key: item.key, name: item.name, size: item.size, url: item.url }, ev)
+              : new NativeEngine(this.d.video, item.url ? null : this.source, item.mime, ev, item.url)
     } catch (e) {
       log('player', false, `${kind}: ${(e as Error).message}`)
       this.engineIdx++
@@ -321,8 +353,16 @@ export class PlayerController {
     this.set({ textId: this.textId })
   }
 
-  private cueAt(t: number): string {
+  /** Subtitle timing correction in seconds (+ = lines later). */
+  private subOffset = 0
+  setSubOffset(s: number) {
+    this.subOffset = Math.round(s * 10) / 10
+    this.set({ subOffset: this.subOffset, cue: this.cueAt(this.position()) })
+  }
+
+  private cueAt(time: number): string {
     if (this.textId === null || !this.cues.length) return ''
+    const t = time - this.subOffset
     let lo = 0
     let hi = this.cues.length - 1
     let hit = -1
@@ -371,7 +411,7 @@ export class PlayerController {
     if (!e || id === e.currentAudio()) return
     this.audioId = id
     const av = e as unknown as { setAudio?: (i: number) => void }
-    if (e.kind === 'avplay' && av.setAudio) {
+    if ((e.kind === 'avplay' || e.kind === 'hls') && av.setAudio) {
       av.setAudio(id)
       this.set({ audioId: id })
     } else this.start(this.position()) // MSE: reopen with the other audio track (a few seconds)
@@ -389,7 +429,7 @@ export class PlayerController {
     if (!this.item) return
     const at = this.position()
     this.source?.destroy()
-    this.source = new FileSource(this.item.file, this.item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
+    this.source = this.item.url ? null : new FileSource(this.item.file, this.item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
     this.engineIdx = 0
     this.reloads = []
     this.start(at)
@@ -422,5 +462,5 @@ export class PlayerController {
 }
 
 function blank(): Snapshot {
-  return { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '' }
+  return { status: 'loading', time: 0, duration: 0, ahead: 0, engine: null, note: '', error: '', net: null, progress: 0, audio: [], audioId: undefined, text: [], textId: null, cue: '', width: 0, height: 0, codecs: '', subOffset: 0 }
 }

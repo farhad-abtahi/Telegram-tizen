@@ -5,7 +5,8 @@ import { log } from '../../lib/log'
 import { storage } from '../../lib/storage'
 import type { Credentials, StartResult, TgClient } from '../api'
 import { TgError } from '../errors'
-import type { Chat, ConnState, FileLoc, LoginStep, Me, MediaFilter, MediaItem, Page, PeerRef, QrLogin } from '../types'
+import { classify, parsePost } from '../links'
+import type { Chat, ConnState, FileLoc, LinkItem, LoginStep, Me, MediaFilter, MediaItem, Page, PeerRef, QrLogin } from '../types'
 
 export type Faults = { fail: number; latency: number; flood: number; ref: number; stallMs: number; speedKBs: number }
 
@@ -39,6 +40,7 @@ const chatsSpec: { id: string; title: string; kind: Chat['kind']; files: { file:
       { file: 'photo.jpg', name: 'Holiday photo', kind: 'photo' },
       { file: 'song.mp3', name: 'Test tone.mp3', kind: 'audio', duration: 15 },
       { file: 'subs.srt', name: 'The Long Test (2024).fa.srt', kind: 'file' },
+      { file: 'subs.zip', name: 'The Long Test 2024 Persian.zip', kind: 'file' },
       { file: 'long.mkv', name: 'The Long Test (2024) 480p Dual Audio.mkv', caption: 'Two audio tracks + subtitles', duration: 120 },
     ],
   },
@@ -120,7 +122,7 @@ class MockClient implements TgClient {
           kind,
           name: f.name,
           caption: f.caption,
-          mime: ext === 'mkv' ? 'video/x-matroska' : ext === 'mp4' ? 'video/mp4' : ext === 'mp3' ? 'audio/mpeg' : ext === 'jpg' ? 'image/jpeg' : 'application/x-subrip',
+          mime: ext === 'mkv' ? 'video/x-matroska' : ext === 'mp4' ? 'video/mp4' : ext === 'mp3' ? 'audio/mpeg' : ext === 'jpg' ? 'image/jpeg' : ext === 'zip' ? 'application/zip' : 'application/x-subrip',
           size: sizes.get(f.file) ?? 0,
           date: 1760000000 + msg * 60,
           duration: f.duration,
@@ -227,9 +229,34 @@ class MockClient implements TgClient {
     return { items: out.slice(0, 40) }
   }
 
+  async links(chat: Chat): Promise<Page<LinkItem>> {
+    await this.load()
+    await sleep(150)
+    if (chat.id !== '-1001') return { items: [] }
+    const o = location.origin
+    const clip = (this.items.get('-1001') ?? []).find((x) => x.name === 'Clip.mkv')
+    const raw: [string, string][] = [
+      [o + '/mock/files/long.mp4', 'Direct download: The Long Test (2024) 480p'],
+      [o + '/mock/files/hls/index.m3u8', 'Watch online (stream)'],
+      ['https://t.me/movieshd/' + (clip ? clip.msgId : 0), 'Clip in our channel'],
+      [o + '/mock/stream/long-video', 'Online player link'],
+      ['https://example.com/movie-page', 'Movie website'],
+    ]
+    return {
+      items: raw.map(([url, title], i) => ({ key: `${chat.id}:link${i}`, chatId: chat.id, chatTitle: chat.title, msgId: 900 + i, url, title, date: 1760000000 + i, kind: classify(url) })),
+    }
+  }
+
+  async resolvePost(url: string): Promise<MediaItem | null> {
+    await this.load()
+    const p = parsePost(url)
+    if (!p || p.username !== 'movieshd') throw new TgError('gone', 'USERNAME_NOT_OCCUPIED')
+    return (this.items.get('-1001') ?? []).find((x) => x.msgId === p.msgId) ?? null
+  }
+
   async subtitles(item: MediaItem): Promise<MediaItem[]> {
     await this.load()
-    return (this.items.get(item.chatId) ?? []).filter((x) => /\.srt$/.test(x.name))
+    return (this.items.get(item.chatId) ?? []).filter((x) => /\.(srt|zip)$/.test(x.name))
   }
 
   async downloadChunk(loc: FileLoc, offset: number, limit: number, timeoutMs: number): Promise<Uint8Array> {
@@ -274,6 +301,10 @@ class MockClient implements TgClient {
     const res = await fetch('/mock/files/' + name)
     if (!res.ok) throw new TgError('gone', 'missing')
     return new Uint8Array(await res.arrayBuffer())
+  }
+
+  clearCache() {
+    log('mock', true, 'cache cleared')
   }
 
   kick() {

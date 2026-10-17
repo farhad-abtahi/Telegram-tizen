@@ -36,6 +36,14 @@ Photo of the player info line (press ▲ to show it: resolution · codecs · siz
 16. At the end of an episode in a channel: does "Next in 10 s" appear and play the next episode?
 17. Anything that stopped, froze or showed an error: what you did, and a photo of the **Red** log.
 
+## C2. Round 2 (owner feedback, 2026-10-17)
+20. Home → Continue watching with 3+ cards: ◀ ▶ go through every card one by one? OK → Remove → is it gone?
+21. Left from the first card / first chat / first grid column: does the menu open every time?
+22. Settings → Clear cache: lists reload, nothing breaks.
+23. A chat → **Links**: a direct video link, an `.m3u8` link, a `t.me/...` post link, a web page (QR code). Which played?
+    For one that did not: Red log photo (the line starting with `link` shows what the server answered).
+24. Subtitles: a `.zip` subtitle from a channel; *Show lines later/earlier*; close and reopen the video: same subtitle, same timing?
+
 ## D. Speed
 18. Does the picture stutter on big 1080p files while the info line shows a speed lower than the file needs? (Telegram limits the
     download speed of accounts without Premium for some files; the app buffers as much as it can. Write down the speed shown.)
