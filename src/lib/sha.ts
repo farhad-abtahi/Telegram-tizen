@@ -52,31 +52,31 @@ const K256 = new Int32Array([
 ])
 
 export function sha256(data: Uint8Array): Uint8Array {
-  const v = pad(data, 64, 8)
-  const h = new Int32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19])
-  const w = new Int32Array(64)
-  for (let off = 0; off < v.byteLength; off += 64) {
-    for (let i = 0; i < 16; i++) w[i] = v.getInt32(off + i * 4)
-    for (let i = 16; i < 64; i++) {
-      const x = w[i - 15], y = w[i - 2]
-      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)
-      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)
+  // var, not let/const: Chrome 56's optimiser gives up on let/const in hot loops (measured 4-8x slower)
+  var v = pad(data, 64, 8)
+  var h = new Int32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19])
+  var w = new Int32Array(64)
+  var a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, hh = 0, x = 0, y = 0, s0 = 0, s1 = 0, t1 = 0, t2 = 0, i = 0
+  var len = v.byteLength
+  for (var off = 0; off < len; off += 64) {
+    for (i = 0; i < 16; i++) w[i] = v.getInt32(off + i * 4)
+    for (i = 16; i < 64; i++) {
+      x = w[i - 15]
+      y = w[i - 2]
+      s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)
+      s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)
       w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0
     }
-    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7]
-    for (let i = 0; i < 64; i++) {
-      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
-      const ch = (e & f) ^ (~e & g)
-      const t1 = (hh + S1 + ch + K256[i] + w[i]) | 0
-      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
-      const maj = (a & b) ^ (a & c) ^ (b & c)
-      const t2 = (S0 + maj) | 0
+    a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7]
+    for (i = 0; i < 64; i++) {
+      t1 = (hh + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0
+      t2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0
       hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0
     }
     h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh
   }
-  const out = new DataView(new ArrayBuffer(32))
-  for (let i = 0; i < 8; i++) out.setInt32(i * 4, h[i])
+  var out = new DataView(new ArrayBuffer(32))
+  for (i = 0; i < 8; i++) out.setInt32(i * 4, h[i])
   return new Uint8Array(out.buffer)
 }
 

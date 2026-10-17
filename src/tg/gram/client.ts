@@ -7,7 +7,6 @@
 // NEVER TESTED AGAINST REAL TELEGRAM: the sandbox where this was written cannot reach Telegram. See PROGRESS.md.
 import './env'
 import { Api, TelegramClient } from 'telegram'
-import { StringSession } from 'telegram/sessions'
 import { computeCheck } from 'telegram/Password'
 import bigInt from 'big-integer'
 import { Buffer } from 'buffer'
@@ -17,6 +16,7 @@ import type { Credentials, StartResult, TgClient } from '../api'
 import { TgError, toTgError } from '../errors'
 import type { Chat, ConnState, FileLoc, LoginStep, Me, MediaFilter, MediaItem, Page, PeerRef, QrLogin } from '../types'
 import { entities, inputLocation, inputPeer, mapDialogs, mapMessage, peerId, peerRefOf, chatTitle } from './map'
+import { TvSession } from './session'
 import { TvWebSocket } from './socket'
 
 const SESSION_KEY = 'tg.session'
@@ -78,9 +78,13 @@ class GramClient implements TgClient {
     this.stateFns.forEach((f) => f(s))
   }
 
-  private make(): TelegramClient {
+  private session: TvSession | null = null
+
+  private async make(): Promise<TelegramClient> {
     if (!this.cred) throw new TgError('badInput', 'API_ID_INVALID: no api_id / api_hash in config.json')
-    const session = new StringSession(storage.get(SESSION_KEY) ?? '')
+    const session = new TvSession(storage.get(SESSION_KEY) ?? '')
+    await session.loadOthers()
+    this.session = session
     const c = new TelegramClient(session, this.cred.apiId, this.cred.apiHash, {
       connectionRetries: Infinity,
       retryDelay: 2000,
@@ -108,15 +112,20 @@ class GramClient implements TgClient {
     const c = this.client
     if (!c) return
     try {
-      const str = (c.session as StringSession).save()
+      const str = (c.session as TvSession).save()
       if (str) storage.set(SESSION_KEY, str)
     } catch (e) {
       log('tg', false, 'session save ' + (e as Error).message)
     }
   }
 
+  private making: Promise<TelegramClient> | null = null
+
   private async ensure(): Promise<TelegramClient> {
-    if (!this.client) this.client = this.make()
+    if (!this.client) {
+      if (!this.making) this.making = this.make().finally(() => (this.making = null))
+      this.client = await this.making
+    }
     const c = this.client
     if (!c.connected) {
       this.setConn('connecting')
@@ -172,6 +181,7 @@ class GramClient implements TgClient {
         if (t.kind === 'auth' || /AUTH_KEY|USER_DEACTIVATED|SESSION/.test(t.message)) {
           log('tg', false, 'session no longer valid: ' + t.message)
           storage.remove(SESSION_KEY)
+          this.session?.clearOthers()
           this.client = null
           return 'login'
         }
@@ -286,6 +296,7 @@ class GramClient implements TgClient {
     }
     storage.remove(SESSION_KEY)
     storage.remove('tg.self')
+    this.session?.clearOthers()
     try {
       await this.client?.disconnect()
     } catch {
@@ -472,7 +483,8 @@ class GramClient implements TgClient {
         }
       }
       if (t.kind === 'auth' && loc.dcId !== (this.client?.session.dcId ?? 0)) {
-        // the exported authorization on that DC was dropped: export it again
+        // that DC no longer knows our key / authorization: forget the key and connect afresh
+        this.session?.forget(loc.dcId)
         this.resetSender(loc.dcId)
         throw new TgError('network', t.message)
       }

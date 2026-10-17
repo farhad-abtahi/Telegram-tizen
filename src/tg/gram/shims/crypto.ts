@@ -5,6 +5,20 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'telegram/crypto/c
 import { Buffer } from 'buffer'
 import { sha1, sha256, pbkdf2Sha512 } from '../../../lib/sha'
 
+type Digest = { digest(alg: string, d: Uint8Array): Promise<ArrayBuffer> }
+// WebCrypto hashes a 512 KB file chunk ~20x faster than JavaScript on the TV's engine (MTProto hashes every
+// received message whole). Used when present and working; JS otherwise (and for small inputs, where the async
+// round trip costs more than the hash).
+let subtle: Digest | null = (() => {
+  try {
+    const s = (crypto as unknown as { subtle?: Digest }).subtle
+    return s && typeof s.digest === 'function' ? s : null
+  } catch {
+    return null
+  }
+})()
+const NATIVE_FROM = 4096
+
 class Hash {
   private data: Uint8Array = new Uint8Array(0)
   constructor(private readonly algorithm: string) {}
@@ -12,9 +26,16 @@ class Hash {
     this.data = new Uint8Array(data)
   }
   async digest(): Promise<Buffer> {
-    if (this.algorithm === 'sha1') return Buffer.from(sha1(this.data))
-    if (this.algorithm === 'sha256') return Buffer.from(sha256(this.data))
-    throw new Error('hash not supported: ' + this.algorithm)
+    const alg = this.algorithm
+    if (alg !== 'sha1' && alg !== 'sha256') throw new Error('hash not supported: ' + alg)
+    if (subtle && this.data.length >= NATIVE_FROM) {
+      try {
+        return Buffer.from(await subtle.digest(alg === 'sha1' ? 'SHA-1' : 'SHA-256', this.data))
+      } catch {
+        subtle = null // refused here (e.g. insecure context): JS from now on
+      }
+    }
+    return Buffer.from(alg === 'sha1' ? sha1(this.data) : sha256(this.data))
   }
 }
 

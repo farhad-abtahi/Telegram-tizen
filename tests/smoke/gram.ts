@@ -3,13 +3,14 @@
 import '../../src/polyfills'
 import '../../src/tg/gram/env'
 import { Api, TelegramClient } from 'telegram'
-import { StringSession } from 'telegram/sessions'
 import { IGE } from 'telegram/crypto/IGE'
 import { Factorizator } from 'telegram/crypto/Factorizator'
 import { sha256, generateRandomBytes } from 'telegram/Helpers'
 import { Buffer } from 'buffer'
 import bigInt from 'big-integer'
 import { TvWebSocket, socketStats } from '../../src/tg/gram/socket'
+import { TvSession } from '../../src/tg/gram/session'
+import { AuthKey } from 'telegram/crypto/AuthKey'
 
 const out: string[] = []
 const say = (s: string) => {
@@ -37,7 +38,16 @@ async function main() {
   say(`tl bytes=${req.getBytes().length}`)
   const subtle = typeof crypto !== 'undefined' && !!(crypto as unknown as { subtle?: unknown }).subtle
   say(`subtle=${subtle} protocol=${location.protocol}`)
-  const client = new TelegramClient(new StringSession(''), 12345, '0123456789abcdef0123456789abcdef', {
+  const session = new TvSession('')
+  session.setDC(2, 'venus.web.telegram.org', 443)
+  const ak = new AuthKey()
+  await ak.setKey(Buffer.alloc(256, 3))
+  session.setAuthKey(ak, 4)
+  const again = new TvSession('')
+  await again.loadOthers()
+  say(`dc keys kept=${!!again.getAuthKey(4)}`)
+  again.forget(4)
+  const client = new TelegramClient(new TvSession(''), 12345, '0123456789abcdef0123456789abcdef', {
     connectionRetries: 1,
     useWSS: true,
     networkSocket: TvWebSocket as never,

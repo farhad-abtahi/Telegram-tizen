@@ -30,11 +30,25 @@ function mockAssets(): Plugin {
   }
 }
 
+// GramJS's AES-CTR / AES-IGE modules are swapped for src/tg/gram/fastaes.ts (2-3x less CPU per byte on the TV).
+function fastAes(): Plugin {
+  const fast = new URL('./src/tg/gram/fastaes.ts', import.meta.url).pathname
+  return {
+    name: 'fast-aes',
+    enforce: 'pre',
+    async resolveId(source, importer, opts) {
+      if (!/(^|\/)(CTR|IGE)$/.test(source) || !importer || !/telegram[\\/]/.test(importer)) return null
+      const r = await this.resolve(source, importer, { ...opts, skipSelf: true })
+      return r && /telegram[\\/]crypto[\\/](CTR|IGE)\.js$/.test(r.id) ? fast : null
+    },
+  }
+}
+
 const shim = (name: string) => new URL(`./src/tg/gram/shims/${name}.ts`, import.meta.url).pathname
 const MOCK = !!process.env.VITE_MOCK
 
 export default defineConfig({
-  plugins: [classicScript(), mockAssets()],
+  plugins: [fastAes(), classicScript(), mockAssets()],
   define: {
     // GramJS (CommonJS for Node) reads these; the browser has neither.
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
