@@ -52,6 +52,17 @@ export class Page {
     await page.send('Runtime.enable')
     await page.send('Network.enable')
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false, fitWindow: false }).catch(() => {})
+    const v = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json()).catch(() => ({}))
+    page.major = Number(/Chrome\/(\d+)/.exec(v.Browser ?? '')?.[1] ?? 0)
+    page.noAwait = page.major > 0 && page.major < 52
+    if (page.noAwait) {
+      // no Runtime.exceptionThrown yet: errors arrive on the old Console domain
+      await page.send('Console.enable').catch(() => {})
+      page.on('Console.messageAdded', ({ message: m }) => {
+        page.logs.push(`${m.level}: ${m.text}`)
+        if (m.level === 'error' && !/Failed to load resource/.test(m.text)) page.errors.push(`${m.source === 'javascript' ? 'pageerror' : 'console.error'}: ${m.text}`)
+      })
+    }
     page.on('Runtime.exceptionThrown', (p) => page.errors.push(`pageerror: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`))
     page.on('Runtime.consoleAPICalled', (p) => {
       const text = p.args.map((a) => a.value ?? a.description ?? '').join(' ')
@@ -88,9 +99,26 @@ export class Page {
   // evaluate(fn, arg) runs `fn(arg)` in the page and returns its (awaited, JSON-able) result.
   async evaluate(fn, arg) {
     const expression = `Promise.resolve(${typeof fn === "function" ? `(${fn.toString()})(${JSON.stringify(arg === undefined ? null : arg)})` : String(fn)})`
+    if (this.noAwait) return this.evaluatePolling(expression)
     const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
     return r.result.value
+  }
+  // Chromium 47 (Tizen 3.0): DevTools cannot await a promise, so the result is parked on window and polled.
+  async evaluatePolling(expression) {
+    const k = '__cdp' + ++this.id
+    const run = await this.send('Runtime.evaluate', { expression: `(function(){var o=window.${k}={};try{${expression}.then(function(v){o.v=v===undefined?'null':JSON.stringify(v);o.d=1},function(e){o.e=String(e&&e.stack||e);o.d=1})}catch(e){o.e=String(e&&e.stack||e);o.d=1}})()`, returnByValue: true })
+    if (run.wasThrown) throw new Error(run.result?.description ?? 'evaluate failed')
+    for (let i = 0; i < 3000; i++) {
+      const r = await this.send('Runtime.evaluate', { expression: `window.${k}&&window.${k}.d?JSON.stringify(window.${k}):''`, returnByValue: true })
+      if (r.result?.value) {
+        const o = JSON.parse(r.result.value)
+        if (o.e) throw new Error(o.e)
+        return o.v === undefined ? null : JSON.parse(o.v)
+      }
+      await sleep(10)
+    }
+    throw new Error('evaluate: no answer')
   }
   count(selector, re) {
     return this.evaluate(([s, src]) => [...document.querySelectorAll(s)].filter((e) => !src || new RegExp(src).test(e.textContent)).length, [selector, re ? re.source : null])

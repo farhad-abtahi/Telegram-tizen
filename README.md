@@ -1,5 +1,8 @@
 # Telegram TV (Samsung Tizen)
 
+> **2015-2017 TVs (Tizen 2.3, 2.4, 3.0):** use the separate package, see [INSTALL-2017-TV.md](INSTALL-2017-TV.md).
+> How it works and what is tested: [LEGACY.md](LEGACY.md).
+
 Watch the videos, movies, music and photos from your own Telegram chats, channels and Saved Messages on a Samsung TV
 (built for the 2018 UE55NU8055, Tizen 4.0), with the remote only.
 

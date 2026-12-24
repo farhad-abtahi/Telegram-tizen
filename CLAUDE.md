@@ -18,7 +18,9 @@ Like Tele (Android TV) but streaming straight from Telegram (MTProto), no bots /
 - **Never** use another app's API key, bots, or anything that bypasses Telegram's limits (e.g. Premium download speed), login,
   or someone else's account. If something can only be done that way: say so and stop.
 
-## TARGET (fixed): Samsung UE55NU8055 (2018), **Tizen 4.0, Chromium 56**, remote only
+## OLDER TVs: Tizen 2.3 / 2.4 / 3.0. Read `LEGACY.md` first; run test:chrome47, test:webkit and scripts/legacy/perf.sh
+
+## MAIN TARGET: Samsung UE55NU8055 (2018), **Tizen 4.0, Chromium 56**, remote only
 - Chrome 56: no CSS Grid, no flex `gap`, no `inset`, no `scrollIntoView(options)`, no lookbehind / named groups / `s` flag,
   no WebAssembly. Polyfills in `src/polyfills.ts`. `npm run lint` runs the Chrome 56 static check.
 - **Hot loops (per byte / per block) use `var`, not `let`/`const`**: Chrome 56's optimiser (Crankshaft) gives up on them —

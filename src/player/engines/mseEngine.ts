@@ -4,6 +4,7 @@
 //  - QuotaExceededError -> evict and shrink the target instead of failing;
 //  - small gaps between buffered ranges (timestamp rounding) are jumped over;
 //  - a stuck decoder / media error is reported as 'decode' so the controller can reload or switch engine.
+import { quirks } from '../../legacy/platform'
 import { log } from '../../lib/log'
 import { fragment, initSegment } from '../../media/fmp4'
 import { MkvDemuxer } from '../../media/mkvdemux'
@@ -13,8 +14,8 @@ import type { FileSource } from '../../tg/fileSource'
 import { TgError, toTgError } from '../../tg/errors'
 import type { Engine, EngineEvents, EngineInfo, LoadOptions, Track } from './types'
 
-const AHEAD_PLAYING = 60
-const AHEAD_PAUSED = 150
+const AHEAD_PLAYING = quirks.aheadPlaying
+const AHEAD_PAUSED = quirks.aheadPaused
 const KEEP_BEHIND = 20
 const TICK_MS = 400
 
@@ -37,7 +38,8 @@ export function engineErrorKind(e: unknown): 'source' | 'decode' | 'unsupported'
   return 'decode'
 }
 
-export const mseSupported = () => typeof window !== 'undefined' && typeof (window as unknown as { MediaSource?: unknown }).MediaSource === 'function'
+// not "=== 'function'": constructors are typeof 'object' in the WebKit of Tizen 2.3 / 2.4
+export const mseSupported = () => typeof window !== 'undefined' && !!(window as unknown as { MediaSource?: unknown }).MediaSource
 
 export function canPlay(t: TrackInfo): boolean {
   if (!t.sampleEntry || !t.codec) return false
@@ -46,6 +48,20 @@ export function canPlay(t: TrackInfo): boolean {
   } catch {
     return false
   }
+}
+
+/** Where to land for a seek from -> to when only key frames are allowed: the last one at or before `to`; when skipping
+ *  forward and that one is not ahead of us, the next one. null = none usable in the buffer (read the file there). */
+export function snapToKey(keys: number[], from: number, to: number, usable: (k: number) => boolean): number | null {
+  let before: number | null = null
+  let after: number | null = null
+  for (const k of keys) {
+    if (!usable(k)) continue
+    if (k <= to + 0.05) before = before === null ? k : Math.max(before, k)
+    else after = after === null ? k : Math.min(after, k)
+  }
+  if (to > from) return before !== null && before > from + 0.05 ? before : after
+  return before
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -150,11 +166,13 @@ export class MseEngine implements Engine {
     this.demux!.select([video.id, ...(audio ? [audio.id] : []), ...(text ? [text.id] : [])])
     await this.openMediaSource([video, ...(audio ? [audio] : [])], info)
     if (this.dead || gen !== this.gen) return
-    const at = await this.demux!.seek(opts.startAt)
-    void at
+    await this.demux!.seek(opts.startAt)
+    this.keys = []
     this.ready = false
     this.seekTarget = opts.startAt
-    this.video.currentTime = opts.startAt + info.shift
+    // before Tizen 4 only key frames are safe seek targets: feed() lands on the key frame it reads first
+    if (quirks.keyframeSeek) this.landing = { from: -1, to: opts.startAt + info.shift }
+    else this.video.currentTime = opts.startAt + info.shift
     this.startTicker()
     void this.feed(gen)
   }
@@ -229,6 +247,9 @@ export class MseEngine implements Engine {
       }
       if (this.dead || gen !== this.gen) return
       if (samples === null) {
+        // end of the file and no key frame after the target: the last one there is
+        if (this.landing && this.keys.length) this.land(this.keys[this.keys.length - 1])
+        this.landing = null
         await this.drain(gen)
         if (this.dead || gen !== this.gen) return
         this.endOfStream()
@@ -237,6 +258,7 @@ export class MseEngine implements Engine {
       if (!samples.length) continue
       for (const b of this.bufs) {
         const mine = samples.filter((s) => s.track === b.track.id)
+        if (quirks.keyframeSeek && b.track.type === 'video') this.noteKeys(mine, b.track.timescale)
         if (mine.length) b.queue.push(fragment(b.track.id, b.seq++, mine, b.track.type === 'video'))
       }
       await this.drain(gen)
@@ -254,7 +276,7 @@ export class MseEngine implements Engine {
         } catch (e) {
           if (this.dead || gen !== this.gen) return
           const name = (e as { name?: string }).name
-          if (name === 'QuotaExceededError') {
+          if (name === 'QuotaExceededError' || name === 'QUOTA_EXCEEDED_ERR' || (e as { code?: number }).code === 22) {
             // Too much buffered for this TV: free what is behind, keep less ahead, try again shortly.
             this.ahead0 = Math.max(8, Math.floor(this.ahead() * 0.7))
             log('mse', false, `buffer full: keeping ${this.ahead0} s ahead`)
@@ -339,7 +361,7 @@ export class MseEngine implements Engine {
     const v = this.video
     const t = v.currentTime
     const ahead = this.ahead()
-    if (!this.ready && (ahead > 1.5 || this.eos)) {
+    if (!this.ready && !this.landing && (ahead > 1.5 || this.eos)) {
       this.ready = true
       this.seekTarget = null
       this.ev.onReady(this.duration())
@@ -398,9 +420,15 @@ export class MseEngine implements Engine {
     const s = Math.max(0, Math.min(seconds, Math.max(0, this.duration() - 1)))
     const at = s + shift
     if (this.isBuffered(at)) {
-      this.video.currentTime = at
-      return
+      const key = quirks.keyframeSeek ? snapToKey(this.keys, this.video.currentTime, at, (k) => this.isBuffered(k)) : null
+      const to = quirks.keyframeSeek ? (key === null ? null : key + 0.01) : at
+      if (to !== null) {
+        this.landing = null
+        this.video.currentTime = to
+        return
+      }
     }
+    const from = this.video.currentTime
     // Outside what is buffered: restart reading at the new place, drop the old buffer.
     const gen = ++this.gen
     this.eos = false
@@ -418,7 +446,7 @@ export class MseEngine implements Engine {
             } catch {
               /* ignore */
             }
-            await this.op(b.sb, () => b.sb.remove(0, Infinity)).catch(() => undefined)
+            await this.op(b.sb, () => b.sb.remove(0, isFinite(this.ms!.duration) ? this.ms!.duration : Infinity)).catch(() => undefined)
           }
         }
         if (this.ms && this.ms.readyState === 'ended') {
@@ -432,12 +460,38 @@ export class MseEngine implements Engine {
         if (gen !== this.gen || this.dead) return
         await this.demux!.seek(s)
         if (gen !== this.gen || this.dead) return
-        this.video.currentTime = at
+        this.keys = []
+        if (quirks.keyframeSeek) this.landing = { from, to: at }
+        else this.video.currentTime = at
         void this.feed(gen)
       } catch (e) {
         if (!this.dead && gen === this.gen) this.ev.onError({ kind: 'decode', detail: 'seek: ' + (e as Error).message })
       }
     })()
+  }
+
+  /** Tizen 2.3–3.0: key frame times (element time) read so far, for seeks inside the buffer. */
+  private keys: number[] = []
+  /** a seek waiting for its key frame (element times) */
+  private landing: { from: number; to: number } | null = null
+
+  private noteKeys(samples: Sample[], timescale: number) {
+    for (const s of samples) {
+      if (!s.key) continue
+      const t = s.cts / timescale
+      this.keys.push(t)
+      const l = this.landing
+      // the reader restarts at the key frame before the target. Skipping forward inside one long group of pictures
+      // that key frame is behind us (the viewer would never get past it): take the next one
+      if (l && (l.to <= l.from || t > l.from + 0.05 || t >= l.to)) this.land(t)
+    }
+    if (this.keys.length > 2000) this.keys.splice(0, 1000)
+  }
+
+  private land(t: number) {
+    this.landing = null
+    this.seekTarget = Math.max(0, t - (this.info0?.shift ?? 0))
+    this.video.currentTime = t + 0.01 // inside the frame, whatever the rounding of the buffered range
   }
 
   private isBuffered(at: number): boolean {

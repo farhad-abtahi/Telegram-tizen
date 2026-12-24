@@ -46,7 +46,7 @@ export function Row({ title, items, onOpen, focusKey }: { title: string; items: 
           {items.length > VISIBLE && <span className="row-count"> · {Math.min(at + 1, items.length)} / {items.length}</span>}
         </h2>
         <div className="row-window">
-          <div className="row-track" style={{ transform: `translateX(${-first * CELL_W}px)` }}>
+          <div className="row-track" style={{ transform: `translateX(${-first * CELL_W}px)`, WebkitTransform: `translateX(${-first * CELL_W}px)` }}>
             {items.map((it, i) => (
               <div className="row-cell" key={it.key}>
                 <MediaCard item={it} index={i} onOpen={open} onFocusEl={onFocusEl} onArrow={onArrow} focusKey={`${focusKey}-${i}`} />

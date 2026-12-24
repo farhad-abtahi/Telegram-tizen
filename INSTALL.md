@@ -1,5 +1,7 @@
 # Installing Telegram TV on your Samsung TV (Windows)
 
+> 2015-2017 TV? Use [INSTALL-2017-TV.md](INSTALL-2017-TV.md).
+
 Same route as your DownloadRooz and 30nama apps: **Apps2Samsung + an unsigned `.wgt`**
 (Force Samsung certificate **ON**, Partner signing **OFF**). You already have Node.js, Git and Apps2Samsung.
 
@@ -54,7 +56,7 @@ npm install
 npm run build:wgt
 ```
 - `npm install` takes 1–2 minutes the first time and ends with a line like `added 200 packages`. Yellow warnings are normal.
-- `npm run build:wgt` ends with `✓ build\telegram-tv-unsigned.wgt (… KB), API key only in config.json`.
+- `npm run build:wgt` ends with `✓ build\telegram-tv-tizen4plus.wgt (… KB), API key only in config.json`.
   If it says something is wrong with `config.json`, fix the file (step 3) and run it again.
 
 ## Step 5: Install it on the TV with Apps2Samsung
@@ -62,7 +64,7 @@ npm run build:wgt
 Exactly like DownloadRooz:
 1. TV in **Developer mode** with your PC's IP as Host PC IP (already set up).
 2. Start **Apps2Samsung**, enter the TV's IP, connect. Settings: **Force Samsung certificate = ON**, **Partner signing = OFF**.
-3. Choose **Custom WGT**, pick `Documents\Telegram-tizen\build\telegram-tv-unsigned.wgt`, install.
+3. Choose **Custom WGT**, pick `Documents\Telegram-tizen\build\telegram-tv-tizen4plus.wgt`, install.
 4. On the TV open **Telegram TV** from the Apps list.
 
 ## Step 6: Log in (on the TV, once)
@@ -116,4 +118,4 @@ git pull
 npm install
 npm run build:wgt
 ```
-Then install `build\telegram-tv-unsigned.wgt` again with Apps2Samsung (step 5). Your `config.json` and the TV's login stay.
+Then install `build\telegram-tv-tizen4plus.wgt` again with Apps2Samsung (step 5). Your `config.json` and the TV's login stay.

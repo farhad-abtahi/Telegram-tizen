@@ -1,11 +1,12 @@
 // Fake Tizen filesystem + Samsung AVPlay for the mock build (?tizen=1), so the "TV player" fallback (download to
 // the TV, then AVPlay) runs in the desktop tests. AVPlay is imitated with a hidden <video> element; it plays what
 // the desktop browser can decode (the tests use VP9 files).
+import { param } from './web'
+
 type Listener = Record<string, (...a: unknown[]) => void>
 
 const files = new Map<string, Uint8Array[]>()
-const q = new URLSearchParams(location.search)
-const freeBytes = Number(q.get('free') ?? 10 * 1024 * 1024 * 1024)
+const freeBytes = Number(param('free') ?? 10 * 1024 * 1024 * 1024)
 
 function b64bytes(s: string): Uint8Array {
   const bin = atob(s)

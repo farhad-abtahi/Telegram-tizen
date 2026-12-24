@@ -13,7 +13,8 @@ import { app, buildMockBundle, createRunner, KEY, ROOT, sleep, waitFor } from '.
 import { mockTelegram } from './mock-server.mjs'
 
 const PORT = Number(process.env.CDP_PORT || 9333)
-const CHROOT = '/opt/bionic-root'
+// the chroot browser, or an old Chromium running directly on this machine (scripts/legacy/setup-engines.sh)
+const CHROOT = fs.existsSync('/opt/bionic-root/opt/chrome56') ? '/opt/bionic-root' : '/'
 if (!process.env.NO_BUILD) {
   buildMockBundle()
   fs.rmSync(path.join(ROOT, 'dist-smoke'), { recursive: true, force: true })

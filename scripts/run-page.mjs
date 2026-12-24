@@ -8,13 +8,19 @@ import { Page } from './cdp.mjs'
 
 export function chromePath() {
   const base = process.env.PLAYWRIGHT_BROWSERS_PATH || '/opt/pw-browsers'
-  for (const d of fs.readdirSync(base)) if (/^chromium-\d+$/.test(d)) return path.join(base, d, 'chrome-linux', 'chrome')
+  for (const d of fs.readdirSync(base)) if (/^chromium-\d+$/.test(d)) {
+    // Playwright renamed the folder (chrome-linux -> chrome-linux64)
+    for (const sub of ['chrome-linux64', 'chrome-linux']) {
+      const exe = path.join(base, d, sub, 'chrome')
+      if (fs.existsSync(exe)) return exe
+    }
+  }
   throw new Error('no chromium in ' + base)
 }
 
 export async function launch(port = 9444) {
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'chr-'))
-  const proc = spawn(chromePath(), ['--headless=new', '--no-sandbox', '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--window-size=1920,1080', 'about:blank'], { stdio: 'ignore' })
+  const proc = spawn(chromePath(), ['--headless=new', '--no-sandbox', '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--window-size=1920,1080', ...(process.env.UA ? ['--user-agent=' + process.env.UA] : []), 'about:blank'], { stdio: 'ignore' })
   const page = await Page.connect(port)
   return { page, close: () => proc.kill() }
 }

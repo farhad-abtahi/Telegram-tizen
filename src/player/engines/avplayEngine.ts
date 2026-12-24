@@ -167,7 +167,12 @@ export class AvplayEngine implements Engine {
         const start = () => {
           if (this.dead) return
           if (opts.autoplay) {
-            av.play()
+            try {
+              av.play()
+            } catch (e) {
+              this.ev.onError({ kind: 'decode', detail: 'avplay play: ' + errText(e) })
+              return
+            }
             this.isPaused = false
             this.ev.onPlaying()
           } else {
@@ -175,8 +180,15 @@ export class AvplayEngine implements Engine {
             this.ev.onPaused()
           }
         }
-        if (opts.startAt > 1) av.seekTo(Math.floor(opts.startAt * 1000), start, start)
-        else start()
+        if (opts.startAt > 1) {
+          try {
+            av.seekTo(Math.floor(opts.startAt * 1000), start, start)
+          } catch (e) {
+            // older firmware refuses to seek before the first play(): start from the beginning instead of hanging
+            log('avplay', false, 'start position ' + errText(e))
+            start()
+          }
+        } else start()
         this.timer = setInterval(() => {
           try {
             this.cur = this.av.getCurrentTime() / 1000

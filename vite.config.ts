@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
+import { legacyTv } from './scripts/legacy/plugin.mjs'
 import { mockTelegram } from './scripts/mock-server.mjs'
 
 // Tizen 4.0 (2018 TVs) ships Chromium 56. The app loads from file:// inside the .wgt, so:
@@ -46,6 +47,27 @@ function fastAes(): Plugin {
   }
 }
 
+// GramJS's key-exchange maths (factorizing pq, 2048-bit modExp) -> src/tg/gram/fastmath.ts: seconds instead of minutes
+// on engines without BigInt, i.e. every TV this app is for.
+function fastMath(): Plugin {
+  const fast = fileURLToPath(new URL('./src/tg/gram/fastmath.ts', import.meta.url))
+  return {
+    name: 'fast-math',
+    enforce: 'pre',
+    async resolveId(source, importer, opts) {
+      if (!/(^|\/)Factorizator$/.test(source) || !importer) return null
+      const r = await this.resolve(source, importer, { ...opts, skipSelf: true })
+      return r && /telegram[\\/]crypto[\\/]Factorizator\.js$/.test(r.id) ? fast : null
+    },
+    transform(code, id) {
+      if (!/telegram[\\/]Helpers\.js$/.test(id)) return null
+      const head = 'function modExp(a, b, n) {'
+      if (!code.includes(head)) throw new Error('GramJS changed: modExp not found in Helpers.js')
+      return { code: code.replace(head, `${head}\n    return require(${JSON.stringify(fast)}).modExp(a, b, n);`), map: null }
+    },
+  }
+}
+
 // hls.js (for .m3u8 links) ships as its own classic script, loaded on first use: ./vendor/hls.min.js
 function hlsVendor(): Plugin {
   const file = fileURLToPath(new URL('./node_modules/hls.js/dist/hls.min.js', import.meta.url))
@@ -68,7 +90,8 @@ const shim = (name: string) => fileURLToPath(new URL(`./src/tg/gram/shims/${name
 const MOCK = !!process.env.VITE_MOCK
 
 export default defineConfig({
-  plugins: [fastAes(), classicScript(), hlsVendor(), mockAssets()],
+  // legacyTv: ES5 + polyfills + prefixed CSS for Tizen 2.3 / 2.4 / 3.0 (scripts/legacy/plugin.mjs)
+  plugins: [fastAes(), fastMath(), classicScript(), hlsVendor(), mockAssets(), legacyTv()],
   define: {
     // GramJS (CommonJS for Node) reads these; the browser has neither.
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
@@ -94,8 +117,11 @@ export default defineConfig({
   },
   base: './',
   build: {
-    target: 'chrome56',
-    cssTarget: 'chrome56',
+    // SWC (legacyTv) takes the bundle down to ES5 and minifies it; cssTarget keeps the -webkit- forms
+    target: 'es2020',
+    minify: false,
+    cssMinify: 'lightningcss',
+    cssTarget: ['chrome47', 'safari7'],
     outDir: 'dist',
     assetsInlineLimit: 0,
     modulePreload: false,

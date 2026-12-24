@@ -108,7 +108,8 @@ html:not(.anim) .spinner.center { animation-name: spin-center !important; }
 .mcard-thumb img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
 .mcard-thumb img.blur { -webkit-filter: blur(6px); filter: blur(6px); transform: scale(1.1); }
 .mcard-icon { font-size: 80px; color: var(--text-3); }
-.mcard-play { position: absolute; width: 72px; height: 72px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; padding-left: 6px; }
+/* placed by hand: before Chromium 52 (Tizen 3.0) an absolute child ignores the flex centering of its parent */
+.mcard-play { position: absolute; top: 50%; left: 50%; margin: -36px 0 0 -36px; width: 72px; height: 72px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 30px; display: flex; align-items: center; justify-content: center; padding-left: 6px; }
 .mcard-progress { position: absolute; left: 14px; right: 14px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.3); overflow: hidden; }
 .mcard-progress div { height: 100%; background: var(--accent); }
 .mcard-name { margin-top: 14px; font-size: 25px; line-height: 1.35; height: 68px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }

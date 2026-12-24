@@ -19,6 +19,7 @@ import { fsAvailable } from '../lib/tizenfs'
 import { httpFetcher, probe } from '../lib/http'
 import { isStream } from '../tg/links'
 import { HlsEngine } from './engines/hlsEngine'
+import { quirks } from '../legacy/platform'
 import { fromAnchors, NO_TIMING, toSub, type Anchor, type Timing } from './subtitles/timing'
 
 export type Status = 'loading' | 'downloading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error'
@@ -73,11 +74,13 @@ export function containerOf(item: Pick<MediaItem, 'mime' | 'name'>): 'mp4' | 'mk
 }
 
 /** Engines to try, best first. */
-export function plan(item: Pick<MediaItem, 'mime' | 'name' | 'size' | 'kind' | 'url'>, env: { mse: boolean; avplay: boolean; preferred: 'auto' | EngineKind }): EngineKind[] {
+export function plan(item: Pick<MediaItem, 'mime' | 'name' | 'size' | 'kind' | 'url'>, env: { mse: boolean; avplay: boolean; preferred: 'auto' | EngineKind; avplayHlsFirst?: boolean }): EngineKind[] {
   const out: EngineKind[] = []
   if (item.url) {
     // links: .m3u8 -> hls.js (TV-verified for HLS), AVPlay as the fallback; files -> AVPlay streams any container and
     // codec straight from the server; then our own streaming (needs Range support) and the plain <video> element
+    // Tizen 2.3 / 2.4: Samsung's player handles HLS better than MSE does there
+    if (isStream(item.url) && env.avplay && env.avplayHlsFirst) return env.mse ? ['avplay', 'hls'] : ['avplay']
     if (isStream(item.url)) return env.mse ? (env.avplay ? ['hls', 'avplay'] : ['hls']) : env.avplay ? ['avplay'] : []
     if (env.avplay) out.push('avplay')
     if (env.mse) out.push('mse')
@@ -140,8 +143,8 @@ export class PlayerController {
     this.item = item
     this.source?.destroy()
     // links get their reader only when our own streaming engine needs it (after a size probe, see start())
-    this.source = item.url ? null : new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
-    this.engines = plan(item, { mse: mseSupported(), avplay: !!avplayApi() && (!!item.url || fsAvailable()), preferred: this.d.preferred() })
+    this.source = item.url ? null : new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel(), cacheBytes: quirks.cacheBytes })
+    this.engines = plan(item, { mse: mseSupported(), avplay: !!avplayApi() && (!!item.url || fsAvailable()), preferred: this.d.preferred(), avplayHlsFirst: quirks.avplayHlsFirst })
     this.engineIdx = 0
     this.reloads = []
     this.cues = []
@@ -164,7 +167,7 @@ export class PlayerController {
     if (this.source?.failure && this.source.failure.kind !== 'gone' && this.source.failure.kind !== 'auth') {
       // the old source gave up on something passing (e.g. a reference that kept expiring): start a fresh one
       this.source.destroy()
-      this.source = item.url ? null : new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
+      this.source = item.url ? null : new FileSource(item.file, item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel(), cacheBytes: quirks.cacheBytes })
     }
     this.lastBytesAt = Date.now()
     this.lastBytes = this.source?.fetched ?? 0
@@ -196,7 +199,7 @@ export class PlayerController {
         (p) => {
           if (this.dead || gen !== this.probeGen || this.item !== item) return
           if (!p.ok || !p.size) return this.failed({ kind: p.status === 404 || p.status === 403 ? 'source' : 'unsupported', detail: `link: HTTP ${p.status}, size ${p.size || 'unknown'}` })
-          this.source = new FileSource(item.file, p.size, httpFetcher, { ahead: 8, parallel: 2 })
+          this.source = new FileSource(item.file, p.size, httpFetcher, { ahead: 8, parallel: 2, cacheBytes: quirks.cacheBytes })
           this.start(at)
         },
         (e: Error) => !this.dead && gen === this.probeGen && this.failed({ kind: 'unsupported', detail: 'link: ' + e.message }),
@@ -459,7 +462,7 @@ export class PlayerController {
     if (!this.item) return
     const at = this.position()
     this.source?.destroy()
-    this.source = this.item.url ? null : new FileSource(this.item.file, this.item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel() })
+    this.source = this.item.url ? null : new FileSource(this.item.file, this.item.size, this.d.fetcher, { ahead: 8, parallel: this.d.parallel(), cacheBytes: quirks.cacheBytes })
     this.engineIdx = 0
     this.reloads = []
     this.start(at)

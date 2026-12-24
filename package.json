@@ -13,6 +13,9 @@
     "test": "vitest run",
     "test:e2e": "node scripts/e2e.mjs",
     "test:chrome56": "node scripts/chrome56-smoke.mjs",
+    "test:chrome47": "CDP_PORT=9347 node scripts/chrome56-smoke.mjs",
+    "test:webkit": "node scripts/legacy/webkit-smoke.mjs",
+    "test:keyframes": "node scripts/legacy/keyframe-seek.mjs",
     "media": "bash tests/media/make.sh"
   },
   "dependencies": {
@@ -28,13 +31,20 @@
     "telegram": "2.26.22"
   },
   "devDependencies": {
+    "@swc/core": "^1.16.32",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "acorn": "^8.19.2",
+    "autoprefixer": "^10.7.1",
+    "core-js": "^3.52.0",
     "jsdom": "^29.1.1",
     "oxlint": "^1.88.0",
+    "postcss": "^8.5.35",
+    "postcss-custom-properties": "^15.0.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "rolldown": "^1.2.14",
     "typescript": "~6.0.2",
     "vite": "^8.3.4",
     "vitest": "^5.0.5"

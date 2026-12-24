@@ -6,6 +6,7 @@ import { storage } from '../../lib/storage'
 import type { Credentials, StartResult, TgClient } from '../api'
 import { TgError } from '../errors'
 import { classify, parsePost } from '../links'
+import { get, param } from './web'
 import type { Chat, ConnState, FileLoc, LinkItem, LoginStep, Me, MediaFilter, MediaItem, Page, PeerRef, QrLogin } from '../types'
 
 export type Faults = { fail: number; latency: number; flood: number; ref: number; stallMs: number; speedKBs: number }
@@ -13,7 +14,7 @@ export type Faults = { fail: number; latency: number; flood: number; ref: number
 const W = window as unknown as { __mock?: { faults: Faults; scan: () => void; password?: string; stats: { chunks: number; failed: number; refreshes: number; kicks: number } } }
 const urlFaults = (() => {
   try {
-    const q = new URLSearchParams(location.search).get('faults')
+    const q = param('faults')
     return q ? (JSON.parse(q) as Partial<Faults>) : {}
   } catch {
     return {}
@@ -22,7 +23,7 @@ const urlFaults = (() => {
 const mock = (W.__mock = {
   faults: { fail: 0, latency: 30, flood: 0, ref: 0, stallMs: 0, speedKBs: 0, ...urlFaults },
   scan: () => undefined,
-  password: new URLSearchParams(location.search).get('pw') ?? undefined,
+  password: param('pw') ?? undefined,
   stats: { chunks: 0, failed: 0, refreshes: 0, kicks: 0 },
 })
 
@@ -92,8 +93,8 @@ class MockClient implements TgClient {
 
   private load(): Promise<Map<string, number>> {
     if (!this.index)
-      this.index = fetch('/mock/index.json')
-        .then((r) => r.json() as Promise<Indexed[]>)
+      this.index = get('/mock/index.json')
+        .then((r) => JSON.parse(String.fromCharCode.apply(null, Array.prototype.slice.call(r.bytes) as number[])) as Indexed[])
         .then((list) => {
           const m = new Map(list.map((x) => [x.name, x.size] as [string, number]))
           this.build(m)
@@ -282,9 +283,9 @@ class MockClient implements TgClient {
       throw Object.assign(new Error('x'), { errorMessage: 'FILE_REFERENCE_EXPIRED' })
     }
     const name = loc.id.split('#')[0]
-    const res = await fetch('/mock/files/' + name, { headers: { Range: `bytes=${offset}-${offset + limit - 1}` } })
+    const res = await get('/mock/files/' + name, `bytes=${offset}-${offset + limit - 1}`)
     if (res.status === 416) return new Uint8Array(0)
-    const b = new Uint8Array(await res.arrayBuffer())
+    const b = res.bytes
     if (f.speedKBs > 0) await sleep((b.length / 1024 / f.speedKBs) * 1000)
     return b
   }
@@ -298,9 +299,9 @@ class MockClient implements TgClient {
 
   async smallFile(loc: FileLoc): Promise<Uint8Array> {
     const name = loc.id.split('#')[0]
-    const res = await fetch('/mock/files/' + name)
+    const res = await get('/mock/files/' + name)
     if (!res.ok) throw new TgError('gone', 'missing')
-    return new Uint8Array(await res.arrayBuffer())
+    return res.bytes
   }
 
   clearCache() {

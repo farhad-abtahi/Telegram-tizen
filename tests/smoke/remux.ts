@@ -60,4 +60,4 @@ async function main() {
   for (const f of files) say(f.name + ' ' + (await run(f.name, f.size)))
   say('DONE')
 }
-main().catch((e) => say('FAIL ' + (e && e.stack ? e.stack : e)))
+main().catch((e) => say('FAIL ' + e + ' ' + ((e && e.stack) || '')))

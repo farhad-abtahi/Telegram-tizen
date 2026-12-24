@@ -28,6 +28,8 @@ const queryClient = new QueryClient({
       retry: (n, e) => n < 3 && toTgError(e).kind !== 'auth' && toTgError(e).kind !== 'gone',
       retryDelay: (n) => Math.min(8000, 1000 * 2 ** n),
       refetchOnWindowFocus: false,
+      // tracking which fields a screen reads needs Proxy, which Tizen 2.3 - 3.0 lack (it cannot be polyfilled)
+      ...(typeof Proxy === 'undefined' ? { notifyOnChangeProps: 'all' as const } : {}),
     },
   },
 })
